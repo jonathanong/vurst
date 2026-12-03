@@ -60,7 +60,7 @@
   },
   "devDependencies": {
     "@napi-rs/cli": "^3.10.12",
-    "@types/node": "^24"
+    "@types/node": "^26"
   },
   "optionalDependencies": {
     "@jongleberry/vurst-markdown-darwin-arm64": "0.4.4",
