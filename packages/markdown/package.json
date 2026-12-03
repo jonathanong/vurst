@@ -59,7 +59,7 @@
     "provenance": true
   },
   "devDependencies": {
-    "@napi-rs/cli": "^3.10.12",
+    "@napi-rs/cli": "^3.11.1",
     "@types/node": "^26"
   },
   "optionalDependencies": {
