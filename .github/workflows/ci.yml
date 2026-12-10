@@ -40,7 +40,7 @@ jobs:
         run: pnpm run check:bootstrap-npm-publishing
       - name: Check release workflow
         run: pnpm run check:release-workflow
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           toolchain: stable
           components: clippy, rustfmt, llvm-tools-preview
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
