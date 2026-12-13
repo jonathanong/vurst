@@ -23,11 +23,12 @@ use napi_derive::napi;
 
 use vurst_runtime_rs as runtime;
 
+mod embedding_batch;
 pub mod slop_detection;
 
 pub use slop_detection::{detect_ai_generated_text, SlopClassification, SlopDetectionResult};
 
-/// Maximum input size for all functions (10 MiB).
+/// Maximum input size for text detection (10 MiB).
 const SANITIZE_MAX_INPUT_BYTES: usize = 10 * 1024 * 1024;
 
 // ============================================================================
@@ -88,6 +89,39 @@ pub async fn detect_ai_generated_text_napi(
         slop_detection::detect_ai_generated_text(&decoded, threshold)
             .map(std::convert::Into::into)
             .map_err(Error::from_reason)
+    }))
+    .await
+}
+
+#[napi(object)]
+pub struct EmbeddingBatchOptions {
+    pub input_paths: Vec<String>,
+    pub manifest_path: String,
+    pub output_directory: String,
+    pub job_type: String,
+    pub records: u32,
+    pub chunk_size: u32,
+}
+
+#[napi(object)]
+pub struct EmbeddingCopyFile {
+    pub path: String,
+    pub rows: u32,
+}
+
+#[napi(object)]
+pub struct EmbeddingBatchOutput {
+    pub files: Vec<EmbeddingCopyFile>,
+    pub failed_rows: u32,
+}
+
+/// Stage validated Vertex JSONL as binary PostgreSQL COPY files in a caller-owned directory.
+#[napi(js_name = "processEmbeddingBatch")]
+pub async fn process_embedding_batch(
+    options: EmbeddingBatchOptions,
+) -> Result<EmbeddingBatchOutput> {
+    runtime::await_blocking_result(runtime::spawn_blocking(move || {
+        embedding_batch::process(&options).map_err(|e| Error::from_reason(format!("{e:#}")))
     }))
     .await
 }

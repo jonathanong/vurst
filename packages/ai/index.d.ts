@@ -13,3 +13,25 @@ export interface NapiSlopDetectionResult {
 }
 
 export interface SlopDetectionResult extends NapiSlopDetectionResult {}
+
+export interface EmbeddingBatchOptions {
+  inputPaths: string[]
+  manifestPath: string
+  outputDirectory: string
+  jobType: string
+  records: number
+  chunkSize: number
+}
+
+export interface EmbeddingCopyFile {
+  path: string
+  rows: number
+}
+
+export interface EmbeddingBatchOutput {
+  files: EmbeddingCopyFile[]
+  failedRows: number
+}
+
+/** Stage validated Vertex JSONL as binary PostgreSQL COPY files in a caller-owned directory. */
+export declare function processEmbeddingBatch(options: EmbeddingBatchOptions): Promise<EmbeddingBatchOutput>

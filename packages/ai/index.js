@@ -600,3 +600,4 @@ if (!nativeBinding) {
 
 module.exports = nativeBinding
 module.exports.detectAiGeneratedText = nativeBinding.detectAiGeneratedText
+module.exports.processEmbeddingBatch = nativeBinding.processEmbeddingBatch
