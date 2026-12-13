@@ -142,6 +142,7 @@ fn visible_markdown(text: &str, root: comrak::nodes::Node<'_>, has_html: bool) -
 struct Emphasis {
     depth: usize,
     hash_depth: usize,
+    ends_with_hash: bool,
     path_depth: Option<usize>,
     parentheses: usize,
     closed_path: bool,
@@ -164,6 +165,7 @@ impl Emphasis {
         if at_edge && text.starts_with('#') {
             visible.push('*');
         }
+        self.ends_with_hash = text.ends_with('#');
         if text.contains('#') {
             self.hash_depth = self.depth;
         }
@@ -214,7 +216,7 @@ impl Emphasis {
                 self.path_depth = None;
             }
             if self.hash_depth == self.depth {
-                if !visible.ends_with('#') {
+                if !self.ends_with_hash {
                     visible.push('*');
                 }
                 self.hash_depth = 0;

@@ -211,4 +211,5 @@ fn a_finished_path_does_not_hide_a_later_hashtag_boundary() {
 #[test]
 fn a_styled_hash_can_start_a_tag_across_transparent_markup() {
     assert_eq!(tags("**#**<span>travel</span>"), ["#travel"]);
+    assert_eq!(tags("**#<span></span>**<span>travel</span>"), ["#travel"]);
 }
