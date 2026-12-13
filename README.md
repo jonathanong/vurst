@@ -9,7 +9,7 @@ publishable packages.
 | --- | --- |
 | [`@jongleberry/vurst-html`](packages/html) | HTML sanitization, extraction, embedding prep, and boilerstrip |
 | [`@jongleberry/vurst-markdown`](packages/markdown) | Markdown chunking and rendering |
-| [`@jongleberry/vurst-ai`](packages/ai) | ONNX-based AI-generated text detection |
+| [`@jongleberry/vurst-ai`](packages/ai) | ONNX-based text detection and Vertex embedding batch conversion |
 | [`@jongleberry/vurst-prompt`](packages/prompt) | Prompt-injection helpers for strings, RSS content, and external prompt boundaries |
 | [`@jongleberry/vurst-runtime`](packages/runtime) | Pure-TS shutdown drain wrapper for vurst N-API packages |
 
@@ -114,12 +114,35 @@ lifecycle. It returns a buffer with `push(text): string[]` and `flush(): string`
 ## `@jongleberry/vurst-ai`
 
 ```js
-import { detectAiGeneratedText } from '@jongleberry/vurst-ai'
+import { detectAiGeneratedText, processEmbeddingBatch } from '@jongleberry/vurst-ai'
 ```
 
 | Function | Description |
 | --- | --- |
 | `detectAiGeneratedText(text, threshold?)` | ONNX-based AI/slop detection. |
+| `processEmbeddingBatch(options)` | Validate local Vertex JSONL shards against a CSV manifest and stage PostgreSQL binary COPY files. |
+
+Pass `{ inputPaths, manifestPath, outputDirectory, jobType, records, chunkSize }`.
+Use a private, empty output directory and plain, uncompressed files. Each manifest line
+is an entity ID followed by a comma and a lowercase SHA-256 hex digest. Each result
+key must match a distinct submitted ID and the job's entity prefix. Provider errors
+count as failed rows and are omitted from the output. Invalid or incomplete batches reject.
+
+Await the entire result before issuing any database writes. The promise resolves to
+`{ files: [{ path, rows }], failedRows }`. Stream each file independently to
+`COPY ... FROM STDIN WITH (FORMAT BINARY)` using these columns in order.
+
+| Job type | Column types |
+| --- | --- |
+| `posts`, `topics`, `rss_feed_items` | text ID, bytea digest, halfvec(1536), nullable int4 token count |
+| `images` | text ID, bytea digest, halfvec(1536) |
+| `crawl_chunks` | uuid crawl ID, int4 order index, bytea digest, halfvec(1536), nullable int4 token count |
+
+For crawl chunks use a lowercase hyphenated UUID followed by a hyphen and the
+unpadded decimal order index. This keeps submitted keys unique after binary conversion.
+
+The caller owns all downloads, writes, and cleanup. Remove the private directory in
+a `finally` block, including partial files left by rejected batches.
 
 ## `@jongleberry/vurst-runtime`
 

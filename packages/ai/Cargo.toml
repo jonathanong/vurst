@@ -14,12 +14,19 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 vurst-runtime-rs = { path = "../runtime" }
 anyhow = "1"
+half = "2"
+hex = "0.4"
+uuid = "1"
+serde = { version = "1", features = ["derive"] }
 is-it-slop = { version = "=0.5.0", default-features = false }
 napi = { version = "3", features = ["serde-json", "tokio_rt"] }
 napi-derive = "3"
 ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
 
 [build-dependencies]
 napi-build = "2"
+
+[dev-dependencies]
+tempfile = "3"
