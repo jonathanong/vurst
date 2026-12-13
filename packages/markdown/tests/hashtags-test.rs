@@ -172,3 +172,21 @@ fn a_url_wholly_inside_emphasis_ends_with_it() {
         ["#travel", "#tips"]
     );
 }
+
+#[test]
+fn emphasized_url_prefixes_keep_adjacent_queries_and_fragments() {
+    assert_eq!(
+        tags(
+            "**https://example.org/docs**?ref=#section **www.example.org**#anchor **/docs**(#real)"
+        ),
+        ["#real"]
+    );
+}
+
+#[test]
+fn www_inside_a_partially_emphasized_hashtag_is_not_a_url() {
+    assert_eq!(
+        tags("#**www.example**.com #feed.**www.example**.org"),
+        ["#www.example.com", "#feed.www.example.org"]
+    );
+}

@@ -141,11 +141,18 @@ struct Emphasis {
     depth: usize,
     hash_depth: usize,
     path_depth: Option<usize>,
+    closed_path: Option<usize>,
     edge: Option<usize>,
 }
 
 impl Emphasis {
     fn observe(&mut self, text: &str, visible: &mut String) {
+        // A query or fragment can continue an emphasized URL. Parenthesized
+        // prose after the closing delimiter is separate, unlike parentheses
+        // within a URL such as /wiki/Foo_(bar)#section.
+        if self.closed_path == Some(visible.len()) && text.starts_with('(') {
+            visible.push(' ');
+        }
         // A marker beside either delimiter has its own left boundary. Use
         // punctuation so a path that started outside the emphasis stays intact.
         if self.edge == Some(visible.len()) && text.starts_with('#') {
@@ -156,21 +163,17 @@ impl Emphasis {
         }
 
         // Only the final word can still be in progress at the next edge.
-        let word = if let Some((_, suffix)) = text.rsplit_once(char::is_whitespace) {
+        let (before, word) = if let Some((_, suffix)) = text.rsplit_once(char::is_whitespace) {
             self.path_depth = None;
-            suffix
+            (None, suffix)
         } else {
-            if visible.ends_with(char::is_whitespace) {
+            let before = visible.chars().next_back();
+            if before.is_some_and(char::is_whitespace) {
                 self.path_depth = None;
             }
-            text
+            (before, text)
         };
-        if self.path_depth.is_none()
-            && (word.contains('/')
-                || word
-                    .get(..4)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("www.")))
-        {
+        if self.path_depth.is_none() && contains_path(word, before) {
             self.path_depth = Some(self.depth);
         }
     }
@@ -182,7 +185,7 @@ impl Emphasis {
             // Only close a path or hashtag that started inside this span.
             // #**travel**, #travel-*tips* and /docs/**#fragment** continue.
             if self.path_depth == Some(self.depth) {
-                visible.push(' ');
+                self.closed_path = Some(visible.len());
                 self.path_depth = None;
             } else if self.hash_depth == self.depth && !visible.ends_with('#') {
                 visible.push('*');
@@ -265,9 +268,23 @@ fn path_end(text: &str) -> usize {
     text.len()
 }
 
+static TOKEN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i:www\.)|/|#[a-zA-Z0-9._-]+").unwrap());
+
+fn starts_path(value: &str, before: Option<char>) -> bool {
+    value == "/"
+        || (!value.starts_with('#')
+            && !before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '#' | '.')))
+}
+
+fn contains_path(word: &str, before: Option<char>) -> bool {
+    TOKEN.find_iter(word).any(|token| {
+        let previous = word[..token.start()].chars().next_back().or(before);
+        starts_path(token.as_str(), previous)
+    })
+}
+
 fn collect(text: &str, tags: &mut Vec<String>) {
-    static TOKEN: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i:www\.)|/|#[a-zA-Z0-9._-]+").unwrap());
     if !text.contains('#') {
         return;
     }
@@ -277,10 +294,7 @@ fn collect(text: &str, tags: &mut Vec<String>) {
         let value = token.as_str();
         offset = token.end();
         if !value.starts_with('#') {
-            if value == "/"
-                || !before
-                    .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '#' | '.'))
-            {
+            if starts_path(value, before) {
                 offset = token.start() + path_end(&text[token.start()..]);
             }
             continue;
