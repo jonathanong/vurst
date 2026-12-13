@@ -47,8 +47,13 @@ impl<'a> Chunks<'a> {
         let image = self.options.job_type == "images";
         if self.options.job_type == "crawl_chunks" {
             let (uuid, index) = id.rsplit_once('-').context("Missing crawl index")?;
+            // Manifest keys are unique as strings. Accept only the producer's canonical
+            // representation so distinct keys cannot collapse into one binary pair.
             ensure!(
-                uuid.len() == 36 && index.bytes().all(|c| c.is_ascii_digit()),
+                uuid.len() == 36
+                    && !uuid.bytes().any(|c| c.is_ascii_uppercase())
+                    && (index == "0" || !index.starts_with('0'))
+                    && index.bytes().all(|c| c.is_ascii_digit()),
                 "Invalid crawl key"
             );
             let uuid = Uuid::parse_str(uuid).context("Invalid crawl UUID")?;

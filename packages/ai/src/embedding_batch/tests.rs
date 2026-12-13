@@ -193,3 +193,24 @@ fn rejects_malformed_crawl_index_and_half_overflow() {
         )
         .is_err());
 }
+
+#[test]
+fn rejects_textual_aliases_for_a_binary_crawl_key() {
+    let dir = TempDir::new().unwrap();
+    let mut input = options(&dir);
+    input.job_type = "crawl_chunks".into();
+    let mut chunks = super::copy::Chunks::new(&input);
+    let row: Row =
+        serde_json::from_str(&fs::read_to_string(fixture("crawl.jsonl")).unwrap()).unwrap();
+    for id in [
+        "0193760D-6F66-74ED-AA65-14500B785594-42",
+        "0193760d-6f66-74ed-aa65-14500b785594-042",
+    ] {
+        assert!(
+            chunks
+                .append(id, &[0; 32], row.embedding().unwrap())
+                .is_err(),
+            "{id}"
+        );
+    }
+}

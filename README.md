@@ -138,6 +138,9 @@ Await the entire result before issuing any database writes. The promise resolves
 | `images` | text ID, bytea digest, halfvec(1536) |
 | `crawl_chunks` | uuid crawl ID, int4 order index, bytea digest, halfvec(1536), nullable int4 token count |
 
+For crawl chunks use a lowercase hyphenated UUID followed by a hyphen and the
+unpadded decimal order index. This keeps submitted keys unique after binary conversion.
+
 The caller owns all downloads, writes, and cleanup. Remove the private directory in
 a `finally` block, including partial files left by rejected batches.
 
