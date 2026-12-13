@@ -16,6 +16,19 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
     }
 
     let arena = Arena::new();
+    let root = parse_document(&arena, text, &hashtag_options(text));
+    let has_html = text.contains('<');
+    let visible = visible_markdown(text, root, has_html);
+    let mut tags = Vec::new();
+    if has_html {
+        collect_html(&visible, &mut tags);
+    } else {
+        collect(&visible, &mut tags);
+    }
+    tags
+}
+
+fn hashtag_options(text: &str) -> Options<'static> {
     let mut options = Options::default();
     options.extension.table = true;
     options.parse.escaped_char_spans = true;
@@ -52,10 +65,12 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
                     .then(|| ResolvedReference::new("", ""))
             }));
     }
-    let root = parse_document(&arena, text, &options);
+    options
+}
+
+fn visible_markdown(text: &str, root: comrak::nodes::Node<'_>, has_html: bool) -> String {
     // Inline and block HTML can share an open element. Give the HTML parser one
     // fragment, escaping Markdown text so decoded entities stay literal.
-    let has_html = text.contains('<');
     let mut visible = String::new();
     let mut image_depth = 0;
     // Comrak represents both [labels](urls) and <addresses> as links.
@@ -66,6 +81,7 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
         .enumerate()
         .peekable();
     let mut in_autolink = false;
+    let mut emphasis = Emphasis::default();
     for edge in root.traverse() {
         let (node, entering) = match edge {
             NodeEdge::Start(node) => (node, true),
@@ -90,7 +106,9 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
                     })
                 };
             }
-            NodeValue::Emph(_) | NodeValue::Strong(_) if image_depth == 0 => visible.push(' '),
+            NodeValue::Emph(_) | NodeValue::Strong(_) if image_depth == 0 => {
+                emphasis.boundary(entering, &mut visible);
+            }
             _ if image_depth > 0 || in_autolink || !entering => {}
             NodeValue::HtmlInline(html) => visible.push_str(html),
             NodeValue::HtmlBlock(block) => visible.push_str(&block.literal),
@@ -101,10 +119,15 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
                         .is_some_and(|p| matches!(p.data.borrow().value, NodeValue::Escaped))
                 {
                     visible.push(' ');
-                } else if has_html {
-                    html_escape::encode_text_to_string(value.as_ref(), &mut visible);
                 } else {
-                    visible.push_str(value);
+                    if value.contains('#') {
+                        emphasis.hash_depth = emphasis.depth;
+                    }
+                    if has_html {
+                        html_escape::encode_text_to_string(value.as_ref(), &mut visible);
+                    } else {
+                        visible.push_str(value);
+                    }
                 }
             }
             NodeValue::SoftBreak | NodeValue::LineBreak | NodeValue::Code(_) => visible.push(' '),
@@ -112,13 +135,32 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
             _ => {}
         }
     }
-    let mut tags = Vec::new();
-    if has_html {
-        collect_html(&visible, &mut tags);
-    } else {
-        collect(&visible, &mut tags);
+    visible
+}
+
+#[derive(Default)]
+struct Emphasis {
+    depth: usize,
+    hash_depth: usize,
+}
+
+impl Emphasis {
+    fn boundary(&mut self, entering: bool, visible: &mut String) {
+        if entering {
+            self.depth += 1;
+            return;
+        }
+        // Only close a candidate whose marker was inside this emphasis. For
+        // #**travel** and #travel-*tips*, the marker belongs to the outer text.
+        if self.hash_depth == self.depth {
+            // A literal delimiter ends a hashtag without ending a URL path.
+            if !visible.ends_with('#') {
+                visible.push('*');
+            }
+            self.hash_depth = 0;
+        }
+        self.depth -= 1;
     }
-    tags
 }
 
 fn hidden_element(name: &str) -> bool {

@@ -140,3 +140,19 @@ fn skips_autolinks_but_keeps_authored_link_labels() {
         ["#help", "#team"]
     );
 }
+
+#[test]
+fn partial_emphasis_preserves_hashtags_that_start_outside_formatting() {
+    assert_eq!(
+        tags("#**travel** #travel-*tips* #one**two**three"),
+        ["#travel", "#travel-tips", "#onetwothree"]
+    );
+}
+
+#[test]
+fn emphasizing_a_fragment_does_not_end_the_url() {
+    assert_eq!(
+        tags("https://example.org/**#section** /docs/*#intro* www.example.net/**#part** #real"),
+        ["#real"]
+    );
+}
