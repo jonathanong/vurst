@@ -198,3 +198,12 @@ fn transparent_html_does_not_consume_emphasis_edges() {
         ["#topic", "#travel"]
     );
 }
+
+#[test]
+fn a_finished_path_does_not_hide_a_later_hashtag_boundary() {
+    assert_eq!(
+        tags("**(/docs)#travel**-related **(www.example.org)#news**-only"),
+        ["#travel", "#news"]
+    );
+    assert_eq!(tags("**/docs\n#travel**-related"), ["#travel"]);
+}

@@ -91,13 +91,13 @@ fn visible_markdown(text: &str, root: comrak::nodes::Node<'_>, has_html: bool) -
             NodeValue::Image(_) => {
                 if entering {
                     image_depth += 1;
-                    visible.push(' ');
+                    emphasis.separate(&mut visible);
                 } else {
                     image_depth -= 1;
                 }
             }
             NodeValue::Link(_) if image_depth == 0 => {
-                visible.push(' ');
+                emphasis.separate(&mut visible);
                 let start = node.data.borrow().sourcepos.start;
                 in_autolink = entering && has_html && {
                     while lines.next_if(|(index, _)| index + 1 < start.line).is_some() {}
@@ -118,7 +118,7 @@ fn visible_markdown(text: &str, root: comrak::nodes::Node<'_>, has_html: bool) -
                         .parent()
                         .is_some_and(|p| matches!(p.data.borrow().value, NodeValue::Escaped))
                 {
-                    visible.push(' ');
+                    emphasis.separate(&mut visible);
                 } else {
                     emphasis.observe(value, &mut visible);
                     if has_html {
@@ -128,8 +128,10 @@ fn visible_markdown(text: &str, root: comrak::nodes::Node<'_>, has_html: bool) -
                     }
                 }
             }
-            NodeValue::SoftBreak | NodeValue::LineBreak | NodeValue::Code(_) => visible.push(' '),
-            value if value.block() => visible.push(' '),
+            NodeValue::SoftBreak | NodeValue::LineBreak | NodeValue::Code(_) => {
+                emphasis.separate(&mut visible);
+            }
+            value if value.block() => emphasis.separate(&mut visible),
             _ => {}
         }
     }
@@ -141,6 +143,7 @@ struct Emphasis {
     depth: usize,
     hash_depth: usize,
     path_depth: Option<usize>,
+    parentheses: usize,
     closed_path: bool,
     at_edge: bool,
 }
@@ -165,19 +168,38 @@ impl Emphasis {
             self.hash_depth = self.depth;
         }
 
-        // Only the final word can still be in progress at the next edge.
-        let (before, word) = if let Some((_, suffix)) = text.rsplit_once(char::is_whitespace) {
-            self.path_depth = None;
-            (None, suffix)
-        } else {
-            let before = visible.chars().next_back();
-            if before.is_some_and(char::is_whitespace) {
+        self.scan_paths(text, visible.chars().next_back());
+    }
+
+    fn separate(&mut self, visible: &mut String) {
+        visible.push(' ');
+        *self = Self {
+            depth: self.depth,
+            ..Self::default()
+        };
+    }
+
+    // A path can span multiple text nodes. Use the collector's stopping rules
+    // and carry balanced parentheses until a real separator or unmatched ')'.
+    fn scan_paths(&mut self, text: &str, before: Option<char>) {
+        let mut offset = 0;
+        while offset < text.len() {
+            if self.path_depth.is_some() {
+                offset += path_end(&text[offset..], &mut self.parentheses);
+                if offset == text.len() {
+                    return;
+                }
                 self.path_depth = None;
             }
-            (before, text)
-        };
-        if self.path_depth.is_none() && contains_path(word, before) {
-            self.path_depth = Some(self.depth);
+            let Some(token) = TOKEN.find_at(text, offset) else {
+                return;
+            };
+            let previous = text[..token.start()].chars().next_back().or(before);
+            if starts_path(token.as_str(), previous) {
+                self.path_depth = Some(self.depth);
+                self.parentheses = 0;
+            }
+            offset = token.end();
         }
     }
 
@@ -190,10 +212,11 @@ impl Emphasis {
             if self.path_depth == Some(self.depth) {
                 self.closed_path = true;
                 self.path_depth = None;
-            } else if self.hash_depth == self.depth && !visible.ends_with('#') {
-                visible.push('*');
             }
             if self.hash_depth == self.depth {
+                if !visible.ends_with('#') {
+                    visible.push('*');
+                }
                 self.hash_depth = 0;
             }
             self.depth -= 1;
@@ -257,12 +280,11 @@ fn collect_html(raw: &str, tags: &mut Vec<String>) {
 }
 
 // Consume the entire path, including balanced parentheses, before looking for another marker.
-fn path_end(text: &str) -> usize {
-    let mut depth = 0;
+fn path_end(text: &str, depth: &mut usize) -> usize {
     for (index, ch) in text.char_indices() {
         match ch {
-            '(' => depth += 1,
-            ')' if depth > 0 => depth -= 1,
+            '(' => *depth += 1,
+            ')' if *depth > 0 => *depth -= 1,
             ')' | '<' | '>' => return index,
             _ if ch.is_whitespace() => return index,
             _ => {}
@@ -280,13 +302,6 @@ fn starts_path(value: &str, before: Option<char>) -> bool {
             && !before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '#' | '.')))
 }
 
-fn contains_path(word: &str, before: Option<char>) -> bool {
-    TOKEN.find_iter(word).any(|token| {
-        let previous = word[..token.start()].chars().next_back().or(before);
-        starts_path(token.as_str(), previous)
-    })
-}
-
 fn collect(text: &str, tags: &mut Vec<String>) {
     if !text.contains('#') {
         return;
@@ -298,7 +313,7 @@ fn collect(text: &str, tags: &mut Vec<String>) {
         offset = token.end();
         if !value.starts_with('#') {
             if starts_path(value, before) {
-                offset = token.start() + path_end(&text[token.start()..]);
+                offset = token.start() + path_end(&text[token.start()..], &mut 0);
             }
             continue;
         }
