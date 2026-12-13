@@ -120,9 +120,7 @@ fn visible_markdown(text: &str, root: comrak::nodes::Node<'_>, has_html: bool) -
                 {
                     visible.push(' ');
                 } else {
-                    if value.contains('#') {
-                        emphasis.hash_depth = emphasis.depth;
-                    }
+                    emphasis.observe(value, &mut visible);
                     if has_html {
                         html_escape::encode_text_to_string(value.as_ref(), &mut visible);
                     } else {
@@ -142,24 +140,59 @@ fn visible_markdown(text: &str, root: comrak::nodes::Node<'_>, has_html: bool) -
 struct Emphasis {
     depth: usize,
     hash_depth: usize,
+    path_depth: Option<usize>,
+    edge: Option<usize>,
 }
 
 impl Emphasis {
+    fn observe(&mut self, text: &str, visible: &mut String) {
+        // A marker beside either delimiter has its own left boundary. Use
+        // punctuation so a path that started outside the emphasis stays intact.
+        if self.edge == Some(visible.len()) && text.starts_with('#') {
+            visible.push('*');
+        }
+        if text.contains('#') {
+            self.hash_depth = self.depth;
+        }
+
+        // Only the final word can still be in progress at the next edge.
+        let word = if let Some((_, suffix)) = text.rsplit_once(char::is_whitespace) {
+            self.path_depth = None;
+            suffix
+        } else {
+            if visible.ends_with(char::is_whitespace) {
+                self.path_depth = None;
+            }
+            text
+        };
+        if self.path_depth.is_none()
+            && (word.contains('/')
+                || word
+                    .get(..4)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("www.")))
+        {
+            self.path_depth = Some(self.depth);
+        }
+    }
+
     fn boundary(&mut self, entering: bool, visible: &mut String) {
         if entering {
             self.depth += 1;
-            return;
-        }
-        // Only close a candidate whose marker was inside this emphasis. For
-        // #**travel** and #travel-*tips*, the marker belongs to the outer text.
-        if self.hash_depth == self.depth {
-            // A literal delimiter ends a hashtag without ending a URL path.
-            if !visible.ends_with('#') {
+        } else {
+            // Only close a path or hashtag that started inside this span.
+            // #**travel**, #travel-*tips* and /docs/**#fragment** continue.
+            if self.path_depth == Some(self.depth) {
+                visible.push(' ');
+                self.path_depth = None;
+            } else if self.hash_depth == self.depth && !visible.ends_with('#') {
                 visible.push('*');
             }
-            self.hash_depth = 0;
+            if self.hash_depth == self.depth {
+                self.hash_depth = 0;
+            }
+            self.depth -= 1;
         }
-        self.depth -= 1;
+        self.edge = Some(visible.len());
     }
 }
 

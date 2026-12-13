@@ -156,3 +156,19 @@ fn emphasizing_a_fragment_does_not_end_the_url() {
         ["#real"]
     );
 }
+
+#[test]
+fn accepts_markers_on_either_side_of_emphasis() {
+    assert_eq!(
+        tags("**Monday**#travel Topics-**#food** ordinary#ignored"),
+        ["#travel", "#food"]
+    );
+}
+
+#[test]
+fn a_url_wholly_inside_emphasis_ends_with_it() {
+    assert_eq!(
+        tags("**https://example.org**(#travel) **/docs#fragment**(#tips) /a/**b**#hidden"),
+        ["#travel", "#tips"]
+    );
+}
