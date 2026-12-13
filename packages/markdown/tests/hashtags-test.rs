@@ -207,3 +207,8 @@ fn a_finished_path_does_not_hide_a_later_hashtag_boundary() {
     );
     assert_eq!(tags("**/docs\n#travel**-related"), ["#travel"]);
 }
+
+#[test]
+fn a_styled_hash_can_start_a_tag_across_transparent_markup() {
+    assert_eq!(tags("**#**<span>travel</span>"), ["#travel"]);
+}
