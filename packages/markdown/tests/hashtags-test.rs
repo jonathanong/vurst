@@ -97,3 +97,28 @@ fn recognizes_real_definitions_after_fenced_examples() {
         ["#caption"]
     );
 }
+
+#[test]
+fn fallback_labels_must_start_a_paragraph_and_use_unicode_case_folding() {
+    assert_eq!(
+        tags("paragraph\n[photo]: /image\n\n![#alt][photo]"),
+        ["#alt"]
+    );
+    assert_eq!(
+        tags("![#alt][STRASSE]\n\n[Straẞe]: /image #caption"),
+        ["#caption"]
+    );
+}
+
+#[test]
+fn keeps_scanning_across_inline_markup_but_separates_blocks_and_hidden_content() {
+    assert!(tags("<code>#hidden</code>").is_empty());
+    assert_eq!(
+        tags("#cre<span>dit</span> foo<span>#tag</span>"),
+        ["#credit"]
+    );
+    assert_eq!(
+        tags("<div>#one</div><div>#two<code>#hide</code>#three</div>"),
+        ["#one", "#two", "#three"]
+    );
+}

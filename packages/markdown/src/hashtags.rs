@@ -24,32 +24,25 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
     if text.contains("![") && text.contains("]:") {
         static DEFINITION: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?m)^(?: {0,3}>[ \t]?)* {0,3}\[([^\]\n]+)\]:").unwrap());
-        // The preliminary tree identifies fenced and indented code, including code in lists.
+        // Only paragraph starts can introduce fallback definitions. Walk the source
+        // and AST together so a long code fence needs no per-line allocation.
         let probe = Arena::new();
-        let mut code_blocks = parse_document(&probe, text, &options)
+        let mut paragraphs = parse_document(&probe, text, &options)
             .descendants()
             .filter_map(|node| {
                 let data = node.data.borrow();
-                matches!(data.value, NodeValue::CodeBlock(_))
-                    .then_some(data.sourcepos.start.line..=data.sourcepos.end.line)
+                matches!(data.value, NodeValue::Paragraph).then_some(data.sourcepos.start.line)
             })
             .peekable();
         let labels: HashSet<_> = text
             .lines()
             .enumerate()
-            .filter(|(n, _)| {
-                let line = n + 1;
-                while code_blocks.next_if(|range| *range.end() < line).is_some() {}
-                !code_blocks
-                    .peek()
-                    .is_some_and(|range| range.contains(&line))
-            })
+            .filter(|(n, _)| paragraphs.next_if_eq(&(n + 1)).is_some())
             .filter_map(|(_, line)| DEFINITION.captures(line))
             .map(|m| {
-                m[1].split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .to_lowercase()
+                caseless::default_case_fold_str(
+                    &m[1].split_whitespace().collect::<Vec<_>>().join(" "),
+                )
             })
             .collect();
         options.parse.broken_link_callback =
@@ -117,24 +110,51 @@ fn hidden_element(name: &str) -> bool {
 fn collect_html(raw: &str, tags: &mut Vec<String>) {
     let fragment = Html::parse_fragment(raw);
     let mut hidden = 0;
+    let mut visible = String::new();
     for edge in fragment.tree.root().traverse() {
-        match edge {
-            Edge::Open(node) => match node.value() {
-                Node::Element(element) if hidden_element(element.name()) => hidden += 1,
-                Node::Text(text) if hidden == 0 => collect(text, tags),
-                _ => {}
-            },
-            Edge::Close(node) => {
-                if node
-                    .value()
-                    .as_element()
-                    .is_some_and(|element| hidden_element(element.name()))
-                {
+        let (node, entering) = match edge {
+            Edge::Open(node) => (node, true),
+            Edge::Close(node) => (node, false),
+        };
+        match node.value() {
+            Node::Element(element) if hidden_element(element.name()) => {
+                visible.push(' ');
+                if entering {
+                    hidden += 1;
+                } else {
                     hidden -= 1;
                 }
             }
+            Node::Element(element)
+                if !matches!(
+                    element.name(),
+                    "span"
+                        | "b"
+                        | "i"
+                        | "em"
+                        | "strong"
+                        | "s"
+                        | "u"
+                        | "small"
+                        | "mark"
+                        | "sub"
+                        | "sup"
+                        | "del"
+                        | "ins"
+                        | "bdi"
+                        | "bdo"
+                        | "abbr"
+                        | "cite"
+                        | "dfn"
+                ) =>
+            {
+                visible.push(' ');
+            }
+            Node::Text(text) if entering && hidden == 0 => visible.push_str(text),
+            _ => {}
         }
     }
+    collect(&visible, tags);
 }
 
 // Consume the entire path, including balanced parentheses, before looking for another marker.
