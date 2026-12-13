@@ -122,3 +122,94 @@ fn keeps_scanning_across_inline_markup_but_separates_blocks_and_hidden_content()
         ["#one", "#two", "#three"]
     );
 }
+
+#[test]
+fn keeps_markdown_emphasis_boundaries_around_hashtags() {
+    assert_eq!(tags("Some **#travel**-related tips"), ["#travel"]);
+    assert_eq!(tags("try *#ideas*.now **#bold**.next"), ["#ideas", "#bold"]);
+}
+
+#[test]
+fn skips_autolinks_but_keeps_authored_link_labels() {
+    assert_eq!(tags("<#support@example.com>"), Vec::<String>::new());
+    assert_eq!(
+        tags(concat!(
+            "<mailto:#hidden@example.com> [#help](mailto:support@example.com)\r\n",
+            "é <#ignored@example.org> [#team@example.com](mailto:#team@example.com)"
+        )),
+        ["#help", "#team"]
+    );
+}
+
+#[test]
+fn partial_emphasis_preserves_hashtags_that_start_outside_formatting() {
+    assert_eq!(
+        tags("#**travel** #travel-*tips* #one**two**three"),
+        ["#travel", "#travel-tips", "#onetwothree"]
+    );
+}
+
+#[test]
+fn emphasizing_a_fragment_does_not_end_the_url() {
+    assert_eq!(
+        tags("https://example.org/**#section** /docs/*#intro* www.example.net/**#part** #real"),
+        ["#real"]
+    );
+}
+
+#[test]
+fn accepts_markers_on_either_side_of_emphasis() {
+    assert_eq!(
+        tags("**Monday**#travel Topics-**#food** ordinary#ignored"),
+        ["#travel", "#food"]
+    );
+}
+
+#[test]
+fn a_url_wholly_inside_emphasis_ends_with_it() {
+    assert_eq!(
+        tags("**https://example.org**(#travel) **/docs#fragment**(#tips) /a/**b**#hidden"),
+        ["#travel", "#tips"]
+    );
+}
+
+#[test]
+fn emphasized_url_prefixes_keep_adjacent_queries_and_fragments() {
+    assert_eq!(
+        tags(
+            "**https://example.org/docs**?ref=#section **www.example.org**#anchor **/docs**(#real)"
+        ),
+        ["#real"]
+    );
+}
+
+#[test]
+fn www_inside_a_partially_emphasized_hashtag_is_not_a_url() {
+    assert_eq!(
+        tags("#**www.example**.com #feed.**www.example**.org"),
+        ["#www.example.com", "#feed.www.example.org"]
+    );
+}
+
+#[test]
+fn transparent_html_does_not_consume_emphasis_edges() {
+    assert_eq!(
+        tags("foo-**<span>#topic</span>** **Monday**<span>#travel</span>"),
+        ["#topic", "#travel"]
+    );
+}
+
+#[test]
+fn a_finished_path_does_not_hide_a_later_hashtag_boundary() {
+    assert_eq!(
+        tags("**(/docs)#travel**-related **(www.example.org)#news**-only"),
+        ["#travel", "#news"]
+    );
+    assert_eq!(tags("**/docs\n#travel**-related"), ["#travel"]);
+}
+
+#[test]
+fn a_styled_hash_can_start_a_tag_across_transparent_markup() {
+    assert_eq!(tags("**#**<span>travel</span>"), ["#travel"]);
+    assert_eq!(tags("**#<span></span>**<span>travel</span>"), ["#travel"]);
+}
