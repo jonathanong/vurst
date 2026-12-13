@@ -577,6 +577,7 @@ if (!nativeBinding) {
 
 module.exports = nativeBinding
 module.exports.chunk = nativeBinding.chunk
+module.exports.extractMarkdownHashtags = nativeBinding.extractMarkdownHashtags
 module.exports.extractMarkdownUrls = nativeBinding.extractMarkdownUrls
 module.exports.renderMarkdownToHtml = nativeBinding.renderMarkdownToHtml
 module.exports.renderMarkdownToHtmlBatch = nativeBinding.renderMarkdownToHtmlBatch

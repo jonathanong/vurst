@@ -1,0 +1,208 @@
+use comrak::arena_tree::NodeEdge;
+use comrak::nodes::NodeValue;
+use comrak::options::BrokenLinkReference;
+use comrak::{parse_document, Arena, Options, ResolvedReference};
+use ego_tree::iter::Edge;
+use regex::Regex;
+use scraper::{Html, Node};
+use std::collections::HashSet;
+use std::sync::{Arc, LazyLock};
+
+/// Extract authored ASCII hashtag candidates in document order, including repeats.
+/// The caller owns key normalization, storage limits and deduplication.
+pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
+    if !text.contains('#') && !text.contains("&num;") {
+        return Vec::new();
+    }
+
+    let arena = Arena::new();
+    let mut options = Options::default();
+    options.extension.table = true;
+    options.parse.escaped_char_spans = true;
+    // A caption after a definition URL makes the line invalid CommonMark.
+    // Keep recognizing the reference image, but leave its caption visible.
+    if text.contains("![") && text.contains("]:") {
+        static DEFINITION: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(?m)^(?: {0,3}>[ \t]?)* {0,3}\[([^\]\n]+)\]:").unwrap());
+        // Only paragraph starts can introduce fallback definitions. Walk the source
+        // and AST together so a long code fence needs no per-line allocation.
+        let probe = Arena::new();
+        let mut paragraphs = parse_document(&probe, text, &options)
+            .descendants()
+            .filter_map(|node| {
+                let data = node.data.borrow();
+                matches!(data.value, NodeValue::Paragraph).then_some(data.sourcepos.start.line)
+            })
+            .peekable();
+        let labels: HashSet<_> = text
+            .lines()
+            .enumerate()
+            .filter(|(n, _)| paragraphs.next_if_eq(&(n + 1)).is_some())
+            .filter_map(|(_, line)| DEFINITION.captures(line))
+            .map(|m| {
+                caseless::default_case_fold_str(
+                    &m[1].split_whitespace().collect::<Vec<_>>().join(" "),
+                )
+            })
+            .collect();
+        options.parse.broken_link_callback =
+            Some(Arc::new(move |reference: BrokenLinkReference| {
+                labels
+                    .contains(reference.normalized)
+                    .then(|| ResolvedReference::new("", ""))
+            }));
+    }
+    let root = parse_document(&arena, text, &options);
+    // Inline and block HTML can share an open element. Give the HTML parser one
+    // fragment, escaping Markdown text so decoded entities stay literal.
+    let has_html = text.contains('<');
+    let mut visible = String::new();
+    let mut image_depth = 0;
+    for edge in root.traverse() {
+        let (node, entering) = match edge {
+            NodeEdge::Start(node) => (node, true),
+            NodeEdge::End(node) => (node, false),
+        };
+        match &node.data.borrow().value {
+            NodeValue::Image(_) => {
+                if entering {
+                    image_depth += 1;
+                    visible.push(' ');
+                } else {
+                    image_depth -= 1;
+                }
+            }
+            NodeValue::Link(_) if image_depth == 0 => visible.push(' '),
+            _ if image_depth > 0 || !entering => {}
+            NodeValue::HtmlInline(html) => visible.push_str(html),
+            NodeValue::HtmlBlock(block) => visible.push_str(&block.literal),
+            NodeValue::Text(value) => {
+                if value.as_ref() == "#"
+                    && node
+                        .parent()
+                        .is_some_and(|p| matches!(p.data.borrow().value, NodeValue::Escaped))
+                {
+                    visible.push(' ');
+                } else if has_html {
+                    html_escape::encode_text_to_string(value.as_ref(), &mut visible);
+                } else {
+                    visible.push_str(value);
+                }
+            }
+            NodeValue::SoftBreak | NodeValue::LineBreak | NodeValue::Code(_) => visible.push(' '),
+            value if value.block() => visible.push(' '),
+            _ => {}
+        }
+    }
+    let mut tags = Vec::new();
+    if has_html {
+        collect_html(&visible, &mut tags);
+    } else {
+        collect(&visible, &mut tags);
+    }
+    tags
+}
+
+fn hidden_element(name: &str) -> bool {
+    matches!(name, "pre" | "code" | "script" | "style")
+}
+
+fn collect_html(raw: &str, tags: &mut Vec<String>) {
+    let fragment = Html::parse_fragment(raw);
+    let mut hidden = 0;
+    let mut visible = String::new();
+    for edge in fragment.tree.root().traverse() {
+        let (node, entering) = match edge {
+            Edge::Open(node) => (node, true),
+            Edge::Close(node) => (node, false),
+        };
+        match node.value() {
+            Node::Element(element) if hidden_element(element.name()) => {
+                visible.push(' ');
+                if entering {
+                    hidden += 1;
+                } else {
+                    hidden -= 1;
+                }
+            }
+            Node::Element(element)
+                if !matches!(
+                    element.name(),
+                    "span"
+                        | "b"
+                        | "i"
+                        | "em"
+                        | "strong"
+                        | "s"
+                        | "u"
+                        | "small"
+                        | "mark"
+                        | "sub"
+                        | "sup"
+                        | "del"
+                        | "ins"
+                        | "bdi"
+                        | "bdo"
+                        | "abbr"
+                        | "cite"
+                        | "dfn"
+                ) =>
+            {
+                visible.push(' ');
+            }
+            Node::Text(text) if entering && hidden == 0 => visible.push_str(text),
+            _ => {}
+        }
+    }
+    collect(&visible, tags);
+}
+
+// Consume the entire path, including balanced parentheses, before looking for another marker.
+fn path_end(text: &str) -> usize {
+    let mut depth = 0;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            ')' | '<' | '>' => return index,
+            _ if ch.is_whitespace() => return index,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+fn collect(text: &str, tags: &mut Vec<String>) {
+    static TOKEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i:www\.)|/|#[a-zA-Z0-9._-]+").unwrap());
+    if !text.contains('#') {
+        return;
+    }
+    let mut offset = 0;
+    while let Some(token) = TOKEN.find_at(text, offset) {
+        let before = text[..token.start()].chars().next_back();
+        let value = token.as_str();
+        offset = token.end();
+        if !value.starts_with('#') {
+            if value == "/"
+                || !before
+                    .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '#' | '.'))
+            {
+                offset = token.start() + path_end(&text[token.start()..]);
+            }
+            continue;
+        }
+        if before.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+            || text[offset..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric)
+        {
+            continue;
+        }
+        let tag = value.trim_end_matches(['.', '_', '-']);
+        if tag.len() > 1 {
+            tags.push(tag.to_owned());
+        }
+    }
+}
