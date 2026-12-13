@@ -190,3 +190,11 @@ fn www_inside_a_partially_emphasized_hashtag_is_not_a_url() {
         ["#www.example.com", "#feed.www.example.org"]
     );
 }
+
+#[test]
+fn transparent_html_does_not_consume_emphasis_edges() {
+    assert_eq!(
+        tags("foo-**<span>#topic</span>** **Monday**<span>#travel</span>"),
+        ["#topic", "#travel"]
+    );
+}

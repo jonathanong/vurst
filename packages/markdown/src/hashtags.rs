@@ -141,21 +141,24 @@ struct Emphasis {
     depth: usize,
     hash_depth: usize,
     path_depth: Option<usize>,
-    closed_path: Option<usize>,
-    edge: Option<usize>,
+    closed_path: bool,
+    at_edge: bool,
 }
 
 impl Emphasis {
     fn observe(&mut self, text: &str, visible: &mut String) {
+        // Inline HTML markup is transparent, so only visible text consumes an edge.
+        let closed_path = std::mem::take(&mut self.closed_path);
+        let at_edge = std::mem::take(&mut self.at_edge);
         // A query or fragment can continue an emphasized URL. Parenthesized
         // prose after the closing delimiter is separate, unlike parentheses
         // within a URL such as /wiki/Foo_(bar)#section.
-        if self.closed_path == Some(visible.len()) && text.starts_with('(') {
+        if closed_path && text.starts_with('(') {
             visible.push(' ');
         }
         // A marker beside either delimiter has its own left boundary. Use
         // punctuation so a path that started outside the emphasis stays intact.
-        if self.edge == Some(visible.len()) && text.starts_with('#') {
+        if at_edge && text.starts_with('#') {
             visible.push('*');
         }
         if text.contains('#') {
@@ -185,7 +188,7 @@ impl Emphasis {
             // Only close a path or hashtag that started inside this span.
             // #**travel**, #travel-*tips* and /docs/**#fragment** continue.
             if self.path_depth == Some(self.depth) {
-                self.closed_path = Some(visible.len());
+                self.closed_path = true;
                 self.path_depth = None;
             } else if self.hash_depth == self.depth && !visible.ends_with('#') {
                 visible.push('*');
@@ -195,7 +198,7 @@ impl Emphasis {
             }
             self.depth -= 1;
         }
-        self.edge = Some(visible.len());
+        self.at_edge = true;
     }
 }
 
