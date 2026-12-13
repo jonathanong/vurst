@@ -24,8 +24,22 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
     if text.contains("![") && text.contains("]:") {
         static DEFINITION: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?m)^(?: {0,3}>[ \t]?)* {0,3}\[([^\]\n]+)\]:").unwrap());
-        let labels: HashSet<_> = DEFINITION
-            .captures_iter(text)
+        // The preliminary tree identifies fenced and indented code, including code in lists.
+        let probe = Arena::new();
+        let code_lines: HashSet<_> = parse_document(&probe, text, &options)
+            .descendants()
+            .filter_map(|node| {
+                let data = node.data.borrow();
+                matches!(data.value, NodeValue::CodeBlock(_))
+                    .then_some(data.sourcepos.start.line..=data.sourcepos.end.line)
+            })
+            .flatten()
+            .collect();
+        let labels: HashSet<_> = text
+            .lines()
+            .enumerate()
+            .filter(|(n, _)| !code_lines.contains(&(n + 1)))
+            .filter_map(|(_, line)| DEFINITION.captures(line))
             .map(|m| {
                 m[1].split_whitespace()
                     .collect::<Vec<_>>()
@@ -41,45 +55,51 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
             }));
     }
     let root = parse_document(&arena, text, &options);
-    let mut tags = Vec::new();
-    let mut hidden = 0;
-    let mut html_depth: usize = 0;
+    // Inline and block HTML can share an open element. Give the HTML parser one
+    // fragment, escaping Markdown text so decoded entities stay literal.
+    let has_html = text.contains('<');
+    let mut visible = String::new();
+    let mut image_depth = 0;
     for edge in root.traverse() {
         let (node, entering) = match edge {
             NodeEdge::Start(node) => (node, true),
             NodeEdge::End(node) => (node, false),
         };
         match &node.data.borrow().value {
-            NodeValue::Image(_) | NodeValue::Escaped => {
+            NodeValue::Image(_) => {
                 if entering {
-                    hidden += 1;
+                    image_depth += 1;
+                    visible.push(' ');
                 } else {
-                    hidden -= 1;
+                    image_depth -= 1;
                 }
             }
-            NodeValue::HtmlInline(html) if entering && hidden == 0 => {
-                let closing = html.starts_with("</");
-                let name = html
-                    .trim_start_matches(['<', '/'])
-                    .split([' ', '\t', '\n', '\r', '>', '/'])
-                    .next()
-                    .unwrap_or_default();
-                if hidden_element(&name.to_ascii_lowercase()) && !html.ends_with("/>") {
-                    if closing {
-                        html_depth = html_depth.saturating_sub(1);
-                    } else {
-                        html_depth += 1;
-                    }
+            _ if image_depth > 0 || !entering => {}
+            NodeValue::HtmlInline(html) => visible.push_str(html),
+            NodeValue::HtmlBlock(block) => visible.push_str(&block.literal),
+            NodeValue::Text(value) => {
+                if value.as_ref() == "#"
+                    && node
+                        .parent()
+                        .is_some_and(|p| matches!(p.data.borrow().value, NodeValue::Escaped))
+                {
+                    visible.push(' ');
+                } else if has_html {
+                    html_escape::encode_text_to_string(value.as_ref(), &mut visible);
+                } else {
+                    visible.push_str(value);
                 }
             }
-            NodeValue::Text(value) if entering && hidden == 0 && html_depth == 0 => {
-                collect(value, &mut tags);
-            }
-            NodeValue::HtmlBlock(block) if entering && hidden == 0 && html_depth == 0 => {
-                collect_html(&block.literal, &mut tags);
-            }
+            NodeValue::SoftBreak | NodeValue::LineBreak | NodeValue::Code(_) => visible.push(' '),
+            value if value.block() => visible.push(' '),
             _ => {}
         }
+    }
+    let mut tags = Vec::new();
+    if has_html {
+        collect_html(&visible, &mut tags);
+    } else {
+        collect(&visible, &mut tags);
     }
     tags
 }

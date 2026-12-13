@@ -59,3 +59,25 @@ fn keeps_tags_in_adjacent_table_cells() {
         ["#topic"]
     );
 }
+
+#[test]
+fn code_cannot_define_reference_images() {
+    assert_eq!(tags("![#alt][label]\n\n~~~\n[label]: /x\n~~~"), ["#alt"]);
+}
+
+#[test]
+fn maintains_hidden_context_across_inline_and_block_html() {
+    assert_eq!(
+        tags("Example <pre>\n\n#hidden\n\n</pre>\n\n#shown"),
+        ["#shown"]
+    );
+    assert_eq!(tags("<div><pre>\n\n#hidden\n\n</pre> #shown"), ["#shown"]);
+}
+
+#[test]
+fn preserves_escaped_punctuation_but_skips_escaped_hashes() {
+    assert_eq!(
+        tags(r"#credit\-cards #a\_b\.c \#ignored"),
+        ["#credit-cards", "#a_b.c"]
+    );
+}
