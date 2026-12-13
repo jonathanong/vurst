@@ -122,3 +122,21 @@ fn keeps_scanning_across_inline_markup_but_separates_blocks_and_hidden_content()
         ["#one", "#two", "#three"]
     );
 }
+
+#[test]
+fn keeps_markdown_emphasis_boundaries_around_hashtags() {
+    assert_eq!(tags("Some **#travel**-related tips"), ["#travel"]);
+    assert_eq!(tags("try *#ideas*.now **#bold**.next"), ["#ideas", "#bold"]);
+}
+
+#[test]
+fn skips_autolinks_but_keeps_authored_link_labels() {
+    assert_eq!(tags("<#support@example.com>"), Vec::<String>::new());
+    assert_eq!(
+        tags(concat!(
+            "<mailto:#hidden@example.com> [#help](mailto:support@example.com)\r\n",
+            "é <#ignored@example.org> [#team@example.com](mailto:#team@example.com)"
+        )),
+        ["#help", "#team"]
+    );
+}

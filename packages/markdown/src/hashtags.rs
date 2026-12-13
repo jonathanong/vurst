@@ -58,6 +58,14 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
     let has_html = text.contains('<');
     let mut visible = String::new();
     let mut image_depth = 0;
+    // Comrak represents both [labels](urls) and <addresses> as links.
+    // Read opening delimiters in source order without indexing every line.
+    let mut lines = text
+        .lines()
+        .flat_map(|line| line.split('\r'))
+        .enumerate()
+        .peekable();
+    let mut in_autolink = false;
     for edge in root.traverse() {
         let (node, entering) = match edge {
             NodeEdge::Start(node) => (node, true),
@@ -72,8 +80,18 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
                     image_depth -= 1;
                 }
             }
-            NodeValue::Link(_) if image_depth == 0 => visible.push(' '),
-            _ if image_depth > 0 || !entering => {}
+            NodeValue::Link(_) if image_depth == 0 => {
+                visible.push(' ');
+                let start = node.data.borrow().sourcepos.start;
+                in_autolink = entering && has_html && {
+                    while lines.next_if(|(index, _)| index + 1 < start.line).is_some() {}
+                    lines.peek().is_some_and(|(_, line)| {
+                        line.as_bytes().get(start.column.saturating_sub(1)) == Some(&b'<')
+                    })
+                };
+            }
+            NodeValue::Emph(_) | NodeValue::Strong(_) if image_depth == 0 => visible.push(' '),
+            _ if image_depth > 0 || in_autolink || !entering => {}
             NodeValue::HtmlInline(html) => visible.push_str(html),
             NodeValue::HtmlBlock(block) => visible.push_str(&block.literal),
             NodeValue::Text(value) => {
