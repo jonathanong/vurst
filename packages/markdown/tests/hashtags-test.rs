@@ -38,3 +38,16 @@ fn ignores_paths_and_non_visible_html() {
         ["#shown"]
     );
 }
+
+#[test]
+fn keeps_tags_outside_paths_and_rejects_punctuation_only_markers() {
+    assert_eq!(
+        tags("(/wiki/Page#fragment)#after mailwww.example(#visible) #... /last#hidden"),
+        ["#after", "#visible"]
+    );
+}
+
+#[test]
+fn preserves_text_inside_visible_inline_html() {
+    assert_eq!(tags("see <span title='#attribute'>#text</span>"), ["#text"]);
+}
