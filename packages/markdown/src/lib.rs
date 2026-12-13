@@ -26,7 +26,9 @@ use vurst_runtime_rs as runtime;
 pub mod image_proxy {
     pub use vurst_shared::image_proxy::*;
 }
+mod hashtags;
 pub mod markdown_to_html;
+pub use hashtags::extract_markdown_hashtags_sync;
 
 use breadchunks::chunk as breadchunks_chunk;
 pub use markdown_to_html::{
@@ -67,7 +69,7 @@ pub fn chunk(text: &str, options: Option<ChunkOptions>) -> Vec<Chunk> {
 const SANITIZE_MAX_INPUT_BYTES: usize = 10 * 1024 * 1024;
 
 // ============================================================================
-// extract_markdown_urls
+// extract_markdown_hashtags / extract_markdown_urls
 // ============================================================================
 
 #[napi(object)]
@@ -75,6 +77,22 @@ const SANITIZE_MAX_INPUT_BYTES: usize = 10 * 1024 * 1024;
 pub struct MarkdownUrls {
     pub link_urls: Vec<String>,
     pub image_urls: Vec<String>,
+}
+
+#[napi]
+pub async fn extract_markdown_hashtags(text: Buffer) -> Result<Vec<String>> {
+    if text.len() > SANITIZE_MAX_INPUT_BYTES {
+        return Err(Error::from_reason(format!(
+            "Input too large: {} bytes (max {SANITIZE_MAX_INPUT_BYTES} bytes)",
+            text.len()
+        )));
+    }
+    let decoded = String::from_utf8(text.into())
+        .map_err(|e| Error::from_reason(format!("Invalid UTF-8 in text: {e}")))?;
+    runtime::await_blocking(runtime::spawn_blocking(move || {
+        extract_markdown_hashtags_sync(&decoded)
+    }))
+    .await
 }
 
 #[napi]

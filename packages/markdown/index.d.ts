@@ -3,6 +3,8 @@
 /// <reference types="node" />
 export declare function chunk(text: Buffer, options?: ChunkOptions | undefined | null): Promise<Array<Chunk>>
 
+export declare function extractMarkdownHashtags(text: Buffer): Promise<Array<string>>
+
 export declare function extractMarkdownUrls(text: Buffer): Promise<MarkdownUrls>
 
 export interface MarkdownUrls {

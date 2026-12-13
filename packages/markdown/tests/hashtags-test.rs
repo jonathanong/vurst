@@ -1,0 +1,40 @@
+use vurst_markdown_node::extract_markdown_hashtags_sync as tags;
+
+#[test]
+fn excludes_reference_image_alt_even_with_trailing_text_on_definition() {
+    assert_eq!(
+        tags("![#alt][Photo]\n\n[photo]: https://example.org/image.jpg #visible"),
+        ["#visible"]
+    );
+    assert_eq!(tags("![#literal][missing]"), ["#literal"]);
+}
+
+#[test]
+fn preserves_order_and_spelling_for_visible_text() {
+    assert_eq!(
+        tags("&#35;A &num;B #A #credit&#45;cards_ #café foo#word #feed.www.items"),
+        ["#A", "#B", "#A", "#credit-cards", "#feed.www.items"]
+    );
+    assert_eq!(tags("no tags"), Vec::<String>::new());
+}
+
+#[test]
+fn distinguishes_code_and_escaped_markers_from_visible_labels() {
+    assert_eq!(
+        tags(r"\#escaped \\#visible `#code` [#Label](url#hidden) ![#alt](image)"),
+        ["#visible", "#Label"]
+    );
+    assert_eq!(tags("> ~~~\n> #nested\noutside #yes"), ["#yes"]);
+}
+
+#[test]
+fn ignores_paths_and_non_visible_html() {
+    assert_eq!(
+        tags("www.example.test/#first /wiki/Foo_(bar)#second (#yes) <code>#code</code> #tag"),
+        ["#yes", "#tag"]
+    );
+    assert_eq!(
+        tags("<script>#hidden</script><pre><code>#hidden</code></pre><span>#shown</span>"),
+        ["#shown"]
+    );
+}

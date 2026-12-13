@@ -93,6 +93,7 @@ import {
   chunk,
   renderMarkdownToHtml,
   renderMarkdownToHtmlBatch,
+  extractMarkdownHashtags,
   extractMarkdownUrls,
 } from '@jongleberry/vurst-markdown'
 
@@ -104,6 +105,7 @@ import { createMarkdownStreamBuffer } from '@jongleberry/vurst-markdown/streamin
 | `chunk(text, opts?)` | Heading-aware semantic chunking of Markdown. Wraps `breadchunks`. |
 | `renderMarkdownToHtml(text, opts?)` | Render Markdown to HTML. Options: `allowHtml`, `nofollowLinks`, `proxyImages`, `imageProxyUrlPrefix`, `imageProxySigningKeys`. |
 | `renderMarkdownToHtmlBatch(texts, opts?)` | Batched form. |
+| `extractMarkdownHashtags(text)` | Extract authored ASCII hashtag candidates from visible Markdown in source order, retaining duplicates. |
 | `extractMarkdownUrls(text)` | Extract link and image URLs from Markdown. |
 | `createMarkdownStreamBuffer(opts?)` | Pure-JavaScript streaming buffer that holds incomplete Markdown constructs before emitting text. `maxHoldMs` defaults to 50; inject `now` for deterministic expiry. |
 
