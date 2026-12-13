@@ -26,19 +26,24 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
             LazyLock::new(|| Regex::new(r"(?m)^(?: {0,3}>[ \t]?)* {0,3}\[([^\]\n]+)\]:").unwrap());
         // The preliminary tree identifies fenced and indented code, including code in lists.
         let probe = Arena::new();
-        let code_lines: HashSet<_> = parse_document(&probe, text, &options)
+        let mut code_blocks = parse_document(&probe, text, &options)
             .descendants()
             .filter_map(|node| {
                 let data = node.data.borrow();
                 matches!(data.value, NodeValue::CodeBlock(_))
                     .then_some(data.sourcepos.start.line..=data.sourcepos.end.line)
             })
-            .flatten()
-            .collect();
+            .peekable();
         let labels: HashSet<_> = text
             .lines()
             .enumerate()
-            .filter(|(n, _)| !code_lines.contains(&(n + 1)))
+            .filter(|(n, _)| {
+                let line = n + 1;
+                while code_blocks.next_if(|range| *range.end() < line).is_some() {}
+                !code_blocks
+                    .peek()
+                    .is_some_and(|range| range.contains(&line))
+            })
             .filter_map(|(_, line)| DEFINITION.captures(line))
             .map(|m| {
                 m[1].split_whitespace()
@@ -74,6 +79,7 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
                     image_depth -= 1;
                 }
             }
+            NodeValue::Link(_) if image_depth == 0 => visible.push(' '),
             _ if image_depth > 0 || !entering => {}
             NodeValue::HtmlInline(html) => visible.push_str(html),
             NodeValue::HtmlBlock(block) => visible.push_str(&block.literal),

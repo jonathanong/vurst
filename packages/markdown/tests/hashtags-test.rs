@@ -81,3 +81,19 @@ fn preserves_escaped_punctuation_but_skips_escaped_hashes() {
         ["#credit-cards", "#a_b.c"]
     );
 }
+
+#[test]
+fn separates_adjacent_link_labels_from_each_other_and_surrounding_prose() {
+    assert_eq!(
+        tags("see[#first](/a)[#second](/b)end"),
+        ["#first", "#second"]
+    );
+}
+
+#[test]
+fn recognizes_real_definitions_after_fenced_examples() {
+    assert_eq!(
+        tags("![#alt][photo]\n\n~~~\n\n[example]: /x\n~~~\n\n[photo]: /y #caption"),
+        ["#caption"]
+    );
+}
