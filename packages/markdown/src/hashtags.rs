@@ -17,6 +17,7 @@ pub fn extract_markdown_hashtags_sync(text: &str) -> Vec<String> {
 
     let arena = Arena::new();
     let mut options = Options::default();
+    options.extension.table = true;
     options.parse.escaped_char_spans = true;
     // A caption after a definition URL makes the line invalid CommonMark.
     // Keep recognizing the reference image, but leave its caption visible.

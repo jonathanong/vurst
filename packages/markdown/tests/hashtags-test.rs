@@ -51,3 +51,11 @@ fn keeps_tags_outside_paths_and_rejects_punctuation_only_markers() {
 fn preserves_text_inside_visible_inline_html() {
     assert_eq!(tags("see <span title='#attribute'>#text</span>"), ["#text"]);
 }
+
+#[test]
+fn keeps_tags_in_adjacent_table_cells() {
+    assert_eq!(
+        tags("|URL|Tag|\n|---|---|\n|/docs#fragment|#topic|"),
+        ["#topic"]
+    );
+}
