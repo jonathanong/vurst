@@ -1,6 +1,6 @@
 {
   "name": "@jongleberry/vurst-markdown-darwin-x64",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Native addon for @jongleberry/vurst-markdown on macOS x64",
   "main": "vurst-markdown.darwin-x64.node",
   "license": "MIT",
