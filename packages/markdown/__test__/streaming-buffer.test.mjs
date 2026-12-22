@@ -52,6 +52,44 @@ test('holds incomplete images, trailing escapes, and unmatched trailing backtick
   assert.equal(buffer.flush(), '```')
 })
 
+test('keeps an escaped less-than sign with an odd backslash run in one push', () => {
+  for (const chunk of ['safe\\<tag', 'safe\\\\\\<tag']) {
+    const buffer = createMarkdownStreamBuffer({ now: () => 0 })
+    assertPushes(buffer, [[chunk, [chunk]]])
+    assert.equal(buffer.flush(), '')
+  }
+})
+
+test('holds an incomplete HTML tag after an even backslash run', () => {
+  const buffer = createMarkdownStreamBuffer({ now: () => 0 })
+
+  assertPushes(buffer, [['safe\\\\<tag', ['safe\\\\']]])
+  assert.equal(buffer.flush(), '<tag')
+})
+
+test('keeps an escaped less-than sign together when it arrives after its backslash', () => {
+  for (const [first, emitted, held] of [
+    ['safe\\', 'safe', '\\'],
+    ['safe\\\\\\', 'safe\\\\', '\\'],
+  ]) {
+    const buffer = createMarkdownStreamBuffer({ now: () => 0 })
+    assertPushes(buffer, [
+      [first, [emitted]],
+      ['<tag', [`${held}<tag`]],
+    ])
+  }
+})
+
+test('holds an incomplete HTML tag pushed after an even backslash run', () => {
+  const buffer = createMarkdownStreamBuffer({ now: () => 0 })
+
+  assertPushes(buffer, [
+    ['safe\\\\', ['safe\\\\']],
+    ['<tag', []],
+    ['>', ['<tag>']],
+  ])
+})
+
 test('emits escaped literal brackets and complete nested-label links', () => {
   const buffer = createMarkdownStreamBuffer()
 
