@@ -127,7 +127,15 @@ try {
     }
 
     if (packedManifest.name === "@jongleberry/vurst-markdown") {
+      const entryPoint = packedManifest.exports["./streaming-buffer"];
+      if (
+        Object.keys(entryPoint)[0] !== "aot" ||
+        entryPoint.aot !== "./streaming-buffer.aot.ts"
+      ) {
+        throw new Error("Expected the streaming buffer AOT source as the first condition");
+      }
       for (const entry of [
+        "package/streaming-buffer.aot.ts",
         "package/streaming-buffer.js",
         "package/streaming-buffer.d.ts",
       ]) {

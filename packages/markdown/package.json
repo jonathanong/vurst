@@ -11,6 +11,7 @@
       "default": "./index.js"
     },
     "./streaming-buffer": {
+      "aot": "./streaming-buffer.aot.ts",
       "types": "./streaming-buffer.d.ts",
       "require": "./streaming-buffer.js",
       "default": "./streaming-buffer.js"
@@ -37,6 +38,7 @@
     "index.js",
     "index.d.ts",
     "streaming-buffer.js",
+    "streaming-buffer.aot.ts",
     "streaming-buffer.d.ts",
     "README.md"
   ],
