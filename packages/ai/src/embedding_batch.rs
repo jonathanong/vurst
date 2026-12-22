@@ -123,7 +123,10 @@ pub(super) fn process(options: &EmbeddingBatchOptions) -> Result<EmbeddingBatchO
     }
     ensure!(
         manifest.is_empty(),
-        "Vertex batch output is missing submitted rows"
+        napi::Error::new(
+            napi::Status::InvalidArg,
+            "Vertex batch output is missing submitted rows"
+        )
     );
     Ok(EmbeddingBatchOutput {
         files: chunks.finish()?,

@@ -22,7 +22,7 @@ test('processEmbeddingBatch exposes staged COPY paths and failure counts after v
     chunkSize: 1000,
   }
   await assert.rejects(processEmbeddingBatch({ ...options, inputPaths: [fixture('failed.jsonl')] }),
-    /missing submitted rows/)
+    { code: 'InvalidArg' })
   assert.deepEqual(await processEmbeddingBatch(options), {
     files: [{ path: join(outputDirectory, '000000.copy'), rows: 2 }],
     failedRows: 1,
