@@ -121,7 +121,10 @@ pub async fn process_embedding_batch(
     options: EmbeddingBatchOptions,
 ) -> Result<EmbeddingBatchOutput> {
     runtime::await_blocking_result(runtime::spawn_blocking(move || {
-        embedding_batch::process(&options).map_err(|e| Error::from_reason(format!("{e:#}")))
+        embedding_batch::process(&options).map_err(|e| {
+            e.downcast::<Error>()
+                .unwrap_or_else(|e| Error::from_reason(format!("{e:#}")))
+        })
     }))
     .await
 }
