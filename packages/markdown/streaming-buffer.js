@@ -210,6 +210,10 @@ function findHtmlTagRanges(text, codeSpans) {
       codeSpanIndex += 1
       continue
     }
+    if (isEscaped(text, index)) {
+      searchStart = index + 1
+      continue
+    }
 
     const tagEnd = findHtmlTagEnd(text, index)
     if (tagEnd === null) {
@@ -269,7 +273,8 @@ function findSafeBoundary(text) {
   if (firstUnsafeHtmlTag >= 0) boundary = Math.min(boundary, firstUnsafeHtmlTag)
   if (boundary < text.length) return boundary
 
-  if (text.endsWith('\\')) return text.length - 1
+  // Hold an unpaired backslash: the next push may start with the character it escapes.
+  if (isEscaped(text, text.length)) return text.length - 1
 
   return text.length
 }
