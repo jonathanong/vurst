@@ -363,30 +363,20 @@ impl From<boilerstrip::ConvertResult> for CrawlerHtmlToMarkdownResult {
     }
 }
 
-/// The most times that elements are removed before HTML that keeps changing is refused.
-const MAX_STRIP_PASSES: usize = 4;
-
-/// Returns the HTML that `convert` will parse, or `None` when it is over the limits.
+/// Whether `convert` would parse HTML over the limits.
 ///
-/// `convert` removes elements from the text before it parses it, and what is left can nest deeper
-/// than the input did, or hold new elements to remove. So this removes them first, until nothing
-/// changes: `convert` then has nothing left to remove and parses exactly what was checked.
-fn html_within_limits(
-    mut html: String,
-    options: &ConvertOptions,
-    limits: ParseLimits,
-) -> Option<String> {
-    for _ in 0..MAX_STRIP_PASSES {
-        if parse_limits::exceeds_parse_limits(&html, parse_limits::ParseAs::Document, limits) {
-            return None;
+/// `convert` removes elements from the text once and parses what is left, which can nest much
+/// deeper than the input did. This removes the same elements to check exactly what it will parse.
+/// The input is checked first, so HTML that is already over the limits costs no removal.
+fn converter_exceeds_limits(html: &str, options: &ConvertOptions, limits: ParseLimits) -> bool {
+    let exceeds = |html: &str| {
+        parse_limits::exceeds_parse_limits(html, parse_limits::ParseAs::Document, limits)
+    };
+    exceeds(html)
+        || match String::from_utf8(strip_elements(html, &options.css_selectors_to_remove)) {
+            Ok(stripped) => exceeds(&stripped),
+            Err(_) => true,
         }
-        let stripped = strip_elements(&html, &options.css_selectors_to_remove);
-        if stripped == html.as_bytes() {
-            return Some(html);
-        }
-        html = String::from_utf8(stripped).ok()?;
-    }
-    None
 }
 
 #[napi]
@@ -407,8 +397,8 @@ pub async fn get_content_from_html(
     let internal_options: ConvertOptions = options.into();
 
     runtime::await_blocking(runtime::spawn_blocking(move || {
-        let html = html_within_limits(html, &internal_options, limits).unwrap_or_default();
-        convert(&html, &internal_options).into()
+        let refused = converter_exceeds_limits(&html, &internal_options, limits);
+        convert(if refused { "" } else { &html }, &internal_options).into()
     }))
     .await
 }

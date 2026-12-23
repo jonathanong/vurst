@@ -61,10 +61,31 @@ fn nesting_that_appears_after_removing_elements_is_refused() {
 }
 
 #[test]
-fn elements_that_appear_after_removing_others_are_removed_too() {
-    // Removing <b> joins the text on both sides of it into a <script> tag.
-    let html = "<<b class=ad></b>script>hidden</script><p>text</p>".to_string();
-    assert_eq!(content_of(html, Some(vec![".ad".to_string()])), "text");
+fn html_within_the_limits_converts_as_it_does_without_them() {
+    let list = "<ul><li>1</li><li>2</li><li>3</li><li>4</li><li>5</li></ul>";
+    let nested = "<nav><p>menu</p></nav><style>a { b: c }</style><p>text</p>";
+    for (html, selector) in [
+        (list, "li:first-child"),
+        (list, "li:nth-child(2)"),
+        (list, "li:first-of-type"),
+        (nested, "nav"),
+        // Removing <b> joins the text on both sides of it into a <script> tag.
+        ("<<b class=ad></b>script>hidden</script><p>text</p>", ".ad"),
+    ] {
+        let selectors = vec![selector.to_string()];
+        let expected = boilerstrip::convert(
+            html,
+            &boilerstrip::ConvertOptions {
+                css_selectors_to_remove: selectors.clone(),
+                ..Default::default()
+            },
+        );
+        let content = content_of(html.to_string(), Some(selectors));
+        assert_eq!(content, expected.content, "{selector}");
+        assert!(!content.is_empty(), "{selector}");
+    }
+    let content = content_of(list.to_string(), Some(vec!["li:first-child".to_string()]));
+    assert!(!content.contains('1') && content.contains('2') && content.contains('5'));
 }
 
 #[test]
