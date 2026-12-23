@@ -5,7 +5,7 @@
 //! sink that keeps no tree and counts what the parser asks of it, and stops at the first chunk that
 //! goes over a limit.
 
-use html5ever::driver::{parse_fragment, ParseOpts};
+use html5ever::driver::{parse_document, parse_fragment, ParseOpts};
 use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
 use html5ever::{local_name, ns, Attribute, ExpandedName, QualName};
@@ -13,14 +13,34 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Lets small documents nest as they like.
+/// Work allowed on top of the per-byte limit, so that small documents are not refused for their work.
 const BASE_BUDGET: u64 = 1_000_000;
 /// Creating an element costs memory as well as time. A document can make the parser create many
 /// more elements than it has tags, by leaving formatting tags open.
 const ELEMENT_COST: u64 = 32;
-/// The parser's root and the element the fragment is parsed in.
-const CONTEXT_ELEMENTS: usize = 2;
+/// Merging attributes into an element rebuilds or searches the list of those it has, which costs
+/// more for each one than a parser step does.
+const MERGED_ATTRIBUTE_COST: u64 = 8;
 const CHUNK_BYTES: usize = 4096;
+
+/// How the real parse reads the HTML. The check has to read it the same way, because some tags only
+/// count in one of them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ParseAs {
+    Document,
+    Fragment,
+}
+
+impl ParseAs {
+    /// The elements that the parser holds before any that count towards the depth: `html`, `head`
+    /// and `body` in a document, or the root and the element that a fragment is parsed in.
+    fn context_elements(self) -> usize {
+        match self {
+            Self::Document => 3,
+            Self::Fragment => 2,
+        }
+    }
+}
 
 /// Limits on HTML from people you do not trust. HTML over a limit is refused, not cut short.
 #[derive(Clone, Copy, Debug)]
@@ -53,23 +73,27 @@ impl ParseLimits {
 }
 
 /// Whether `html` nests too deeply, or takes much more work to parse than its size suggests.
-pub(crate) fn exceeds_parse_limits(html: &str, limits: ParseLimits) -> bool {
+pub(crate) fn exceeds_parse_limits(html: &str, parse_as: ParseAs, limits: ParseLimits) -> bool {
     let budget = BASE_BUDGET + u64::from(limits.max_work_per_byte) * html.len() as u64;
     let cost = Rc::new(Cell::new(0));
     let is_too_deep = Rc::new(Cell::new(false));
-    let mut parser = parse_fragment(
-        CostSink {
-            cost: Rc::clone(&cost),
-            max_depth: limits.max_depth as usize,
-            is_too_deep: Rc::clone(&is_too_deep),
-            open_elements: Rc::default(),
-            open_formatting: Rc::default(),
-        },
-        ParseOpts::default(),
-        QualName::new(None, ns!(html), local_name!("div")),
-        vec![],
-        false,
-    );
+    let sink = CostSink {
+        cost: Rc::clone(&cost),
+        max_open_elements: (limits.max_depth as usize).saturating_add(parse_as.context_elements()),
+        is_too_deep: Rc::clone(&is_too_deep),
+        open_elements: Rc::default(),
+        open_formatting: Rc::default(),
+    };
+    let mut parser = match parse_as {
+        ParseAs::Document => parse_document(sink, ParseOpts::default()),
+        ParseAs::Fragment => parse_fragment(
+            sink,
+            ParseOpts::default(),
+            QualName::new(None, ns!(html), local_name!("div")),
+            vec![],
+            false,
+        ),
+    };
 
     let mut rest = html;
     while !rest.is_empty() {
@@ -86,7 +110,7 @@ pub(crate) fn exceeds_parse_limits(html: &str, limits: ParseLimits) -> bool {
 
 struct CostSink {
     cost: Rc<Cell<u64>>,
-    max_depth: usize,
+    max_open_elements: usize,
     is_too_deep: Rc<Cell<bool>>,
     open_elements: Rc<()>,
     open_formatting: Rc<()>,
@@ -101,6 +125,7 @@ impl CostSink {
         Rc::new(Node {
             name: QualName::new(None, ns!(), local_name!("")),
             is_integration_point: false,
+            attribute_count: Cell::new(0),
             _open_element: None,
             _open_formatting: None,
         })
@@ -111,6 +136,7 @@ impl CostSink {
 struct Node {
     name: QualName,
     is_integration_point: bool,
+    attribute_count: Cell<usize>,
     /// One reference per element that the parser still holds.
     _open_element: Option<Rc<()>>,
     /// One reference per formatting element with attributes that is still open. The parser lists at
@@ -165,7 +191,7 @@ impl TreeSink for CostSink {
     ) -> Rc<Node> {
         self.spend(ELEMENT_COST);
         // The sink's own reference stands for the element being created.
-        if Rc::strong_count(&self.open_elements) > self.max_depth.saturating_add(CONTEXT_ELEMENTS) {
+        if Rc::strong_count(&self.open_elements) > self.max_open_elements {
             self.is_too_deep.set(true);
         }
         let is_formatting = is_formatting(&name);
@@ -179,6 +205,7 @@ impl TreeSink for CostSink {
         Rc::new(Node {
             name,
             is_integration_point: flags.mathml_annotation_xml_integration_point,
+            attribute_count: Cell::new(attrs.len()),
             _open_element: Some(Rc::clone(&self.open_elements)),
             _open_formatting: (is_formatting && has_attributes)
                 .then(|| Rc::clone(&self.open_formatting)),
@@ -224,7 +251,12 @@ impl TreeSink for CostSink {
 
     fn append_before_sibling(&self, _sibling: &Rc<Node>, _new_node: NodeOrText<Rc<Node>>) {}
 
-    fn add_attrs_if_missing(&self, _target: &Rc<Node>, _attrs: Vec<Attribute>) {}
+    /// A repeated `<html>` or `<body>` tag adds its attributes to the element that is already open.
+    fn add_attrs_if_missing(&self, target: &Rc<Node>, attrs: Vec<Attribute>) {
+        let count = target.attribute_count.get() + attrs.len();
+        self.spend(MERGED_ATTRIBUTE_COST * count as u64);
+        target.attribute_count.set(count);
+    }
 
     fn remove_from_parent(&self, _target: &Rc<Node>) {}
 
@@ -236,49 +268,4 @@ impl TreeSink for CostSink {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn malformed_html_is_measured() {
-        let html = concat!(
-            "<!doctype html><html lang=en><body class=a><!-- comment --><?target data?>",
-            "<table>text<b>bold<tr><td>cell</table>",
-            "<b><i><p>misnested</b></i></p>",
-            "<template><td>cell</template>",
-            "<select><option>one<option>two</select>",
-            "<math><annotation-xml encoding=text/html><p>text</annotation-xml></math>",
-        );
-        assert!(!exceeds_parse_limits(html, ParseLimits::default()));
-    }
-
-    #[test]
-    fn depth_is_the_number_of_open_elements() {
-        let nested = |depth: usize| "<div>".repeat(depth);
-        let limits = ParseLimits {
-            max_depth: 10,
-            ..ParseLimits::default()
-        };
-        assert!(!exceeds_parse_limits(&nested(10), limits));
-        assert!(exceeds_parse_limits(&nested(11), limits));
-        assert!(!exceeds_parse_limits(&"<div>text</div>".repeat(50), limits));
-    }
-
-    #[test]
-    fn callbacks_that_fragments_do_not_reach_cost_nothing() {
-        let cost = Rc::new(Cell::new(0));
-        let sink = CostSink {
-            cost: Rc::clone(&cost),
-            max_depth: 0,
-            is_too_deep: Rc::default(),
-            open_elements: Rc::default(),
-            open_formatting: Rc::default(),
-        };
-        let text = StrTendril::new;
-        let node = sink.create_pi(text(), text());
-        sink.append_doctype_to_document(text(), text(), text());
-        sink.set_quirks_mode(QuirksMode::NoQuirks);
-        sink.append_before_sibling(&node, NodeOrText::AppendText(text()));
-        assert_eq!(cost.get(), 0);
-    }
-}
+mod tests;

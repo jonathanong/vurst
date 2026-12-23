@@ -379,11 +379,12 @@ pub async fn get_content_from_html(
     let internal_options: ConvertOptions = options.into();
 
     runtime::await_blocking(runtime::spawn_blocking(move || {
-        let html = if parse_limits::exceeds_parse_limits(&html, limits) {
-            ""
-        } else {
-            &html
-        };
+        let html =
+            if parse_limits::exceeds_parse_limits(&html, parse_limits::ParseAs::Document, limits) {
+                ""
+            } else {
+                &html
+            };
         convert(html, &internal_options).into()
     }))
     .await

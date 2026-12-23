@@ -1,4 +1,4 @@
-use crate::parse_limits::{exceeds_parse_limits, ParseLimits};
+use crate::parse_limits::{exceeds_parse_limits, ParseAs, ParseLimits};
 use crate::serialize_fragment_body;
 use ammonia::{Builder, UrlRelative};
 use std::borrow::Cow;
@@ -93,7 +93,8 @@ pub struct SanitizeRssHtmlResult {
     /// Sanitized HTML safe for rendering.
     pub html: String,
     /// The raw `src` of the first external `<img>` found in the original HTML,
-    /// before any proxying. `None` when no external image was present.
+    /// before any proxying. `None` when no external image was present, or when
+    /// the HTML was over `parse_limits`.
     pub first_image_src: Option<String>,
 }
 
@@ -114,7 +115,7 @@ pub struct SanitizeRssHtmlResult {
 /// Returns an empty result when `html` is empty or over `opts.parse_limits`. Cannot fail on malformed HTML because
 /// `scraper::Html::parse_fragment` is infallible.
 pub fn sanitize_rss_html_sync(html: &str, opts: &SanitizeRssHtmlOptions) -> SanitizeRssHtmlResult {
-    if html.is_empty() || exceeds_parse_limits(html, opts.parse_limits) {
+    if html.is_empty() || exceeds_parse_limits(html, ParseAs::Fragment, opts.parse_limits) {
         return SanitizeRssHtmlResult {
             html: String::new(),
             first_image_src: None,
@@ -130,7 +131,7 @@ pub fn sanitize_rss_html_sync(html: &str, opts: &SanitizeRssHtmlOptions) -> Sani
     // became empty after sanitization, so avoid reparsing those fragments.
     let html = if may_have_empty_container(&sanitized) {
         // Unwrapping a disallowed tag can make the output costlier to parse than the input was.
-        if exceeds_parse_limits(&sanitized, opts.parse_limits) {
+        if exceeds_parse_limits(&sanitized, ParseAs::Fragment, opts.parse_limits) {
             return SanitizeRssHtmlResult {
                 html: String::new(),
                 first_image_src: None,

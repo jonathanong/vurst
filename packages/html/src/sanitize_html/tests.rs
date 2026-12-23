@@ -1,4 +1,4 @@
-use crate::parse_limits::{exceeds_parse_limits, ParseLimits};
+use crate::parse_limits::{exceeds_parse_limits, ParseAs, ParseLimits};
 
 use super::{sanitize_rss_html_sync, SanitizeRssHtmlOptions, SanitizeRssHtmlResult};
 
@@ -314,7 +314,7 @@ fn nesting_that_only_the_output_has_is_refused() {
         max_depth: u32::MAX,
         ..ParseLimits::default()
     };
-    assert!(!exceeds_parse_limits(&html, limits));
+    assert!(!exceeds_parse_limits(&html, ParseAs::Fragment, limits));
     assert_eq!(sanitize_with_limits(&html, u32::MAX, 32).html, "");
 }
 
