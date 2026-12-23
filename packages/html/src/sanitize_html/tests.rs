@@ -331,6 +331,10 @@ fn large_ordinary_html_is_kept() {
             "unclosed and misnested tags",
             "<p><b>Title<p>text <i>it</b> more</i><br><li>text".repeat(3_000),
         ),
+        (
+            "bold tags that are never closed",
+            format!("{}text", "<b>".repeat(2_000)),
+        ),
     ];
     for (name, html) in cases {
         assert!(sanitize(&html).html.contains("text"), "{name}");

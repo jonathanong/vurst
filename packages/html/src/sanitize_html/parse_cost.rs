@@ -45,7 +45,8 @@ pub(super) fn is_too_costly_to_parse(html: &str) -> bool {
         }
         rest = tail;
     }
-    false
+    parser.finish();
+    cost.get() > budget
 }
 
 struct CostSink {
@@ -71,7 +72,8 @@ impl CostSink {
 struct Node {
     name: QualName,
     is_integration_point: bool,
-    /// One reference per formatting element that is still open.
+    /// One reference per formatting element with attributes that is still open. The parser lists at
+    /// most three identical tags, so tags without attributes cannot make its list long.
     _open_formatting: Option<Rc<()>>,
 }
 
@@ -122,6 +124,7 @@ impl TreeSink for CostSink {
     ) -> Rc<Node> {
         self.spend(ELEMENT_COST);
         let is_formatting = is_formatting(&name);
+        let has_attributes = !attrs.is_empty();
         if is_formatting {
             // The parser compares each new formatting tag, attributes included, with the open ones,
             // without calling the sink.
@@ -131,7 +134,8 @@ impl TreeSink for CostSink {
         Rc::new(Node {
             name,
             is_integration_point: flags.mathml_annotation_xml_integration_point,
-            _open_formatting: is_formatting.then(|| Rc::clone(&self.open_formatting)),
+            _open_formatting: (is_formatting && has_attributes)
+                .then(|| Rc::clone(&self.open_formatting)),
         })
     }
 
@@ -214,7 +218,6 @@ mod tests {
         sink.append_doctype_to_document(text(), text(), text());
         sink.set_quirks_mode(QuirksMode::NoQuirks);
         sink.append_before_sibling(&node, NodeOrText::AppendText(text()));
-        sink.finish();
         assert_eq!(cost.get(), 0);
     }
 }
