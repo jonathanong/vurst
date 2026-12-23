@@ -234,3 +234,11 @@ fn test_strips_reference_style_link_definitions_with_brackets() {
         "reference URL should be stripped"
     );
 }
+
+#[test]
+fn keeps_brackets_and_backslashes_in_alt_text() {
+    for alt in ["[a", "a] b", "Figure [1]", r"C:\dir"] {
+        let html = format!(r#"<p>See <img src="/x.png" alt="{alt}"> here</p>"#);
+        assert_eq!(html_to_embedding_text(&html), format!("See {alt} here"));
+    }
+}

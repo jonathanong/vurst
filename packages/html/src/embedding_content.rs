@@ -5,14 +5,19 @@
 //! compact, semantically rich text suitable as input to vector embedding APIs.
 
 use boilerstrip::{convert, ConvertOptions};
-use regex::Regex;
+use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
 /// Matches inline markdown images: `![alt](url)` — capture group 1 is alt text.
 /// Must be applied before `LINK_REGEX` to prevent the link pattern from
-/// consuming the alt-text brackets inside an image.
-static IMAGE_REGEX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"!\[([^\]]*)\]\([^)]*\)").expect("BUG: invalid IMAGE_REGEX"));
+/// consuming the alt-text brackets inside an image. A backslash escapes `[`, `]` and `\` in alt text.
+static IMAGE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"!\[((?:\\.|[^\\\]])*)\]\([^)]*\)").expect("BUG: invalid IMAGE_REGEX")
+});
+
+/// Matches one escaped character in image alt text — capture group 1 is the character.
+static ALT_ESCAPE_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\([\\\[\]])").expect("BUG: invalid ALT_ESCAPE_REGEX"));
 
 /// Matches inline markdown links: `[text](url)` — capture group 1 is link text.
 static LINK_REGEX: LazyLock<Regex> =
@@ -38,7 +43,9 @@ pub fn html_to_embedding_text(html: &str) -> String {
     let markdown = convert(html, &ConvertOptions::default()).content;
     // Images must be replaced before links to prevent the link pattern
     // from consuming the alt-text brackets in `![alt](url)`.
-    let without_images = IMAGE_REGEX.replace_all(&markdown, "$1");
+    let without_images = IMAGE_REGEX.replace_all(&markdown, |image: &Captures<'_>| {
+        ALT_ESCAPE_REGEX.replace_all(&image[1], "$1").into_owned()
+    });
     let without_links = LINK_REGEX.replace_all(&without_images, "$1");
     let without_ref_defs = REF_LINK_DEF_REGEX.replace_all(&without_links, "");
     without_ref_defs.trim().to_string()
