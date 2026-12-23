@@ -61,7 +61,7 @@ import {
 
 | Function | Description |
 | --- | --- |
-| `sanitizeRssHtml(html, opts?)` | Sanitize raw RSS feed HTML with optional image-proxy URL rewriting. HTML that nests deeper than `maxDepth` (default 1000) or needs more than `maxWorkPerByte` parser steps per byte (default 32) comes back empty. |
+| `sanitizeRssHtml(html, opts?)` | Sanitize raw RSS feed HTML with optional image-proxy URL rewriting. HTML that nests deeper than `maxDepth` (default 1000) or needs more than `maxWorkPerByte` parser steps per byte (default 32), on top of a fixed allowance of 1,000,000 steps, comes back empty. |
 | `sanitizeRssHtmlBatch(htmls, opts?)` | Batched form. |
 | `htmlToEmbeddingText(html)` | Convert HTML to clean text suitable for embedding models. |
 | `extractDomRemovals(htmlPages, opts?)` | Learn boilerplate CSS selectors across pages. Wraps `boilerstrip::learn`. |
