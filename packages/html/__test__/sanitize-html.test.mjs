@@ -61,3 +61,15 @@ test('sanitizeRssHtmlBatch rejects oversized input batch', async () => {
   const buf2 = Buffer.alloc(5 * 1024 * 1024 + 1, 0x20)
   await assert.rejects(sanitizeRssHtmlBatch([buf1, buf2]), /Input too large/)
 })
+
+test('sanitizeRssHtml passes its limits through', async () => {
+  const deep = Buffer.from(`${'<b>'.repeat(20)}text`)
+  assert.match((await sanitizeRssHtml(deep)).html.toString('utf8'), /text/)
+  assert.equal((await sanitizeRssHtml(deep, { maxDepth: 10 })).html.length, 0)
+
+  const slow = Buffer.from(`${'<div>'.repeat(2000)}text`)
+  const options = { maxDepth: 5000 }
+  assert.equal((await sanitizeRssHtml(slow, options)).html.length, 0)
+  const [allowed] = await sanitizeRssHtmlBatch([slow], { ...options, maxWorkPerByte: 1000 })
+  assert.match(allowed.html.toString('utf8'), /text/)
+})

@@ -1,3 +1,5 @@
+use crate::parse_limits::{exceeds_parse_limits, ParseLimits};
+
 use super::{sanitize_rss_html_sync, SanitizeRssHtmlOptions, SanitizeRssHtmlResult};
 
 fn sanitize(html: &str) -> SanitizeRssHtmlResult {
@@ -294,9 +296,12 @@ fn costly_nesting_is_refused() {
     ];
     for (name, open_tags) in cases {
         let html = format!(r#"<img src="https://example.com/a.jpg">{open_tags}text"#);
-        let result = sanitize(&html);
-        assert_eq!(result.html, "", "{name}");
-        assert!(result.first_image_src.is_none(), "{name}");
+        // Without a depth limit, the work limit still refuses it.
+        for max_depth in [ParseLimits::default().max_depth, u32::MAX] {
+            let result = sanitize_with_limits(&html, max_depth, 32);
+            assert_eq!(result.html, "", "{name}");
+            assert!(result.first_image_src.is_none(), "{name}");
+        }
     }
 }
 
@@ -305,8 +310,41 @@ fn nesting_that_only_the_output_has_is_refused() {
     // The parser stops its search at <applet>, which the sanitizer then unwraps. The empty <p>
     // is what makes the sanitizer parse its own output.
     let html = format!("<p></p>{}text", "<div><applet>".repeat(16_000));
-    assert!(!super::parse_cost::is_too_costly_to_parse(&html));
+    let limits = ParseLimits {
+        max_depth: u32::MAX,
+        ..ParseLimits::default()
+    };
+    assert!(!exceeds_parse_limits(&html, limits));
+    assert_eq!(sanitize_with_limits(&html, u32::MAX, 32).html, "");
+}
+
+#[test]
+fn callers_can_change_the_limits() {
+    let html = format!("{}text", "<div>".repeat(2_000));
     assert_eq!(sanitize(&html).html, "");
+    assert_eq!(sanitize_with_limits(&html, 5_000, 32).html, "");
+    assert!(sanitize_with_limits(&html, 5_000, 1_000)
+        .html
+        .contains("text"));
+    assert_eq!(sanitize_with_limits(&html, 1_999, 1_000).html, "");
+}
+
+fn sanitize_with_limits(
+    html: &str,
+    max_depth: u32,
+    max_work_per_byte: u32,
+) -> SanitizeRssHtmlResult {
+    let parse_limits = ParseLimits {
+        max_depth,
+        max_work_per_byte,
+    };
+    sanitize_rss_html_sync(
+        html,
+        &SanitizeRssHtmlOptions {
+            parse_limits,
+            ..SanitizeRssHtmlOptions::default()
+        },
+    )
 }
 
 #[test]
@@ -333,7 +371,7 @@ fn large_ordinary_html_is_kept() {
         ),
         (
             "bold tags that are never closed",
-            format!("{}text", "<b>".repeat(2_000)),
+            format!("{}text", "<b>".repeat(900)),
         ),
     ];
     for (name, html) in cases {

@@ -3,7 +3,7 @@
 //! The HTML parsing algorithm searches its stack of open elements for most tags, so the time to
 //! parse deeply nested input grows with the square of its size. This runs the same parser with a
 //! sink that keeps no tree and counts what the parser asks of it, and stops at the first chunk that
-//! goes over budget.
+//! goes over a limit.
 
 use html5ever::driver::{parse_fragment, ParseOpts};
 use html5ever::tendril::{StrTendril, TendrilSink};
@@ -15,19 +15,54 @@ use std::rc::Rc;
 
 /// Lets small documents nest as they like.
 const BASE_BUDGET: u64 = 1_000_000;
-const BUDGET_PER_BYTE: u64 = 32;
 /// Creating an element costs memory as well as time. A document can make the parser create many
 /// more elements than it has tags, by leaving formatting tags open.
 const ELEMENT_COST: u64 = 32;
+/// The parser's root and the element the fragment is parsed in.
+const CONTEXT_ELEMENTS: usize = 2;
 const CHUNK_BYTES: usize = 4096;
 
-/// Whether parsing `html` takes much more work than a normal document of its size.
-pub(super) fn is_too_costly_to_parse(html: &str) -> bool {
-    let budget = BASE_BUDGET + BUDGET_PER_BYTE * html.len() as u64;
+/// Limits on HTML from people you do not trust. HTML over a limit is refused, not cut short.
+#[derive(Clone, Copy, Debug)]
+pub struct ParseLimits {
+    /// The most elements that may be open at once. Formatting tags that are never closed count too,
+    /// because the parser opens them again in every later block.
+    pub max_depth: u32,
+    /// Parser steps allowed for each byte of HTML, on top of a fixed allowance for small documents.
+    /// It catches HTML that is slow to parse without being deep.
+    pub max_work_per_byte: u32,
+}
+
+impl Default for ParseLimits {
+    fn default() -> Self {
+        Self {
+            max_depth: 1000,
+            max_work_per_byte: 32,
+        }
+    }
+}
+
+impl ParseLimits {
+    pub(crate) fn from_options(max_depth: Option<u32>, max_work_per_byte: Option<u32>) -> Self {
+        let defaults = Self::default();
+        Self {
+            max_depth: max_depth.unwrap_or(defaults.max_depth),
+            max_work_per_byte: max_work_per_byte.unwrap_or(defaults.max_work_per_byte),
+        }
+    }
+}
+
+/// Whether `html` nests too deeply, or takes much more work to parse than its size suggests.
+pub(crate) fn exceeds_parse_limits(html: &str, limits: ParseLimits) -> bool {
+    let budget = BASE_BUDGET + u64::from(limits.max_work_per_byte) * html.len() as u64;
     let cost = Rc::new(Cell::new(0));
+    let is_too_deep = Rc::new(Cell::new(false));
     let mut parser = parse_fragment(
         CostSink {
             cost: Rc::clone(&cost),
+            max_depth: limits.max_depth as usize,
+            is_too_deep: Rc::clone(&is_too_deep),
+            open_elements: Rc::default(),
             open_formatting: Rc::default(),
         },
         ParseOpts::default(),
@@ -40,17 +75,20 @@ pub(super) fn is_too_costly_to_parse(html: &str) -> bool {
     while !rest.is_empty() {
         let (chunk, tail) = rest.split_at(rest.floor_char_boundary(CHUNK_BYTES));
         parser.process(StrTendril::from(chunk));
-        if cost.get() > budget {
+        if is_too_deep.get() || cost.get() > budget {
             return true;
         }
         rest = tail;
     }
     parser.finish();
-    cost.get() > budget
+    is_too_deep.get() || cost.get() > budget
 }
 
 struct CostSink {
     cost: Rc<Cell<u64>>,
+    max_depth: usize,
+    is_too_deep: Rc<Cell<bool>>,
+    open_elements: Rc<()>,
     open_formatting: Rc<()>,
 }
 
@@ -63,6 +101,7 @@ impl CostSink {
         Rc::new(Node {
             name: QualName::new(None, ns!(), local_name!("")),
             is_integration_point: false,
+            _open_element: None,
             _open_formatting: None,
         })
     }
@@ -72,6 +111,8 @@ impl CostSink {
 struct Node {
     name: QualName,
     is_integration_point: bool,
+    /// One reference per element that the parser still holds.
+    _open_element: Option<Rc<()>>,
     /// One reference per formatting element with attributes that is still open. The parser lists at
     /// most three identical tags, so tags without attributes cannot make its list long.
     _open_formatting: Option<Rc<()>>,
@@ -123,6 +164,10 @@ impl TreeSink for CostSink {
         flags: ElementFlags,
     ) -> Rc<Node> {
         self.spend(ELEMENT_COST);
+        // The sink's own reference stands for the element being created.
+        if Rc::strong_count(&self.open_elements) > self.max_depth.saturating_add(CONTEXT_ELEMENTS) {
+            self.is_too_deep.set(true);
+        }
         let is_formatting = is_formatting(&name);
         let has_attributes = !attrs.is_empty();
         if is_formatting {
@@ -134,6 +179,7 @@ impl TreeSink for CostSink {
         Rc::new(Node {
             name,
             is_integration_point: flags.mathml_annotation_xml_integration_point,
+            _open_element: Some(Rc::clone(&self.open_elements)),
             _open_formatting: (is_formatting && has_attributes)
                 .then(|| Rc::clone(&self.open_formatting)),
         })
@@ -203,7 +249,19 @@ mod tests {
             "<select><option>one<option>two</select>",
             "<math><annotation-xml encoding=text/html><p>text</annotation-xml></math>",
         );
-        assert!(!is_too_costly_to_parse(html));
+        assert!(!exceeds_parse_limits(html, ParseLimits::default()));
+    }
+
+    #[test]
+    fn depth_is_the_number_of_open_elements() {
+        let nested = |depth: usize| "<div>".repeat(depth);
+        let limits = ParseLimits {
+            max_depth: 10,
+            ..ParseLimits::default()
+        };
+        assert!(!exceeds_parse_limits(&nested(10), limits));
+        assert!(exceeds_parse_limits(&nested(11), limits));
+        assert!(!exceeds_parse_limits(&"<div>text</div>".repeat(50), limits));
     }
 
     #[test]
@@ -211,6 +269,9 @@ mod tests {
         let cost = Rc::new(Cell::new(0));
         let sink = CostSink {
             cost: Rc::clone(&cost),
+            max_depth: 0,
+            is_too_deep: Rc::default(),
+            open_elements: Rc::default(),
             open_formatting: Rc::default(),
         };
         let text = StrTendril::new;
