@@ -36,3 +36,42 @@ fn html_over_the_limits_comes_back_empty() {
     assert_eq!(refused.content, "");
     assert!(refused.title.is_none());
 }
+
+fn content_of(html: String, css_selectors_to_remove: Option<Vec<String>>) -> String {
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(get_content_from_html(
+            Buffer::from(html.into_bytes()),
+            CrawlerHtmlToMarkdownOptions {
+                css_selectors_to_remove,
+                ..Default::default()
+            },
+        ))
+        .unwrap()
+        .content
+}
+
+#[test]
+fn nesting_that_appears_after_removing_elements_is_refused() {
+    // In the input every </div> closes its <div>. Removing <style> also removes the </div>.
+    let unit = "<div><svg><style></div></style>";
+    let html = |count: usize| unit.repeat(count) + "<p>text</p>";
+    assert_eq!(content_of(html(2_000), None), "");
+    assert!(content_of(html(5), None).contains("text"));
+}
+
+#[test]
+fn elements_that_appear_after_removing_others_are_removed_too() {
+    // Removing <b> joins the text on both sides of it into a <script> tag.
+    let html = "<<b class=ad></b>script>hidden</script><p>text</p>".to_string();
+    assert_eq!(content_of(html, Some(vec![".ad".to_string()])), "text");
+}
+
+#[test]
+fn ordinary_html_with_scripts_styles_and_removed_elements_is_kept() {
+    let html = "<style>p { color: red }</style><script>if (a < b) { c() }</script>\
+                <nav>menu</nav><p>text</p>";
+    let content = content_of(html.repeat(500), Some(vec!["nav".to_string()]));
+    assert_eq!(content.matches("text").count(), 500);
+    assert!(!content.contains("menu") && !content.contains("color"));
+}

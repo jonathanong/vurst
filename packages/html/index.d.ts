@@ -71,7 +71,10 @@ export interface NapiSanitizeRssHtmlOptions {
 export interface NapiSanitizeRssHtmlResult {
   /** Sanitized HTML safe for rendering. */
   html: Buffer
-  /** Raw `src` of the first external `<img>` found before proxying; `undefined` when none. */
+  /**
+   * Raw `src` of the first external `<img>` found before proxying; `undefined` when there is
+   * none, or when the HTML was refused for being over a parse limit.
+   */
   firstImageSrc?: string
 }
 

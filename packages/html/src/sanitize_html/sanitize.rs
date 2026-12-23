@@ -94,7 +94,7 @@ pub struct SanitizeRssHtmlResult {
     pub html: String,
     /// The raw `src` of the first external `<img>` found in the original HTML,
     /// before any proxying. `None` when no external image was present, or when
-    /// the HTML was over `parse_limits`.
+    /// the HTML, or the sanitized output, was over `parse_limits`.
     pub first_image_src: Option<String>,
 }
 
@@ -112,7 +112,8 @@ pub struct SanitizeRssHtmlResult {
 /// Returns [`SanitizeRssHtmlResult`] containing the sanitized HTML and the raw
 /// `src` of the first external image found (for thumbnail extraction).
 ///
-/// Returns an empty result when `html` is empty or over `opts.parse_limits`. Cannot fail on malformed HTML because
+/// Returns an empty result when `html` is empty, or when it or the sanitized output is over
+/// `opts.parse_limits`. Cannot fail on malformed HTML because
 /// `scraper::Html::parse_fragment` is infallible.
 pub fn sanitize_rss_html_sync(html: &str, opts: &SanitizeRssHtmlOptions) -> SanitizeRssHtmlResult {
     if html.is_empty() || exceeds_parse_limits(html, ParseAs::Fragment, opts.parse_limits) {

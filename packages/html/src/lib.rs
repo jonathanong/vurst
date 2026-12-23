@@ -39,6 +39,7 @@ pub use parse_limits::ParseLimits;
 pub use sanitize_html::{sanitize_rss_html_sync, SanitizeRssHtmlOptions, SanitizeRssHtmlResult};
 pub use sanitize_prompt_injection::sanitize_prompt_injection_sync;
 
+use boilerstrip::convert::strip::strip_elements;
 use boilerstrip::{apply_removals, convert, learn, ConvertOptions, LearnOptions, Removals};
 
 /// Maximum input size for all functions (10 MiB). Batch functions check the
@@ -114,7 +115,8 @@ impl NapiSanitizeRssHtmlOptions {
 pub struct NapiSanitizeRssHtmlResult {
     /// Sanitized HTML safe for rendering.
     pub html: Buffer,
-    /// Raw `src` of the first external `<img>` found before proxying; `undefined` when none.
+    /// Raw `src` of the first external `<img>` found before proxying; `undefined` when there is
+    /// none, or when the HTML was refused for being over a parse limit.
     pub first_image_src: Option<String>,
 }
 
@@ -361,6 +363,32 @@ impl From<boilerstrip::ConvertResult> for CrawlerHtmlToMarkdownResult {
     }
 }
 
+/// The most times that elements are removed before HTML that keeps changing is refused.
+const MAX_STRIP_PASSES: usize = 4;
+
+/// Returns the HTML that `convert` will parse, or `None` when it is over the limits.
+///
+/// `convert` removes elements from the text before it parses it, and what is left can nest deeper
+/// than the input did, or hold new elements to remove. So this removes them first, until nothing
+/// changes: `convert` then has nothing left to remove and parses exactly what was checked.
+fn html_within_limits(
+    mut html: String,
+    options: &ConvertOptions,
+    limits: ParseLimits,
+) -> Option<String> {
+    for _ in 0..MAX_STRIP_PASSES {
+        if parse_limits::exceeds_parse_limits(&html, parse_limits::ParseAs::Document, limits) {
+            return None;
+        }
+        let stripped = strip_elements(&html, &options.css_selectors_to_remove);
+        if stripped == html.as_bytes() {
+            return Some(html);
+        }
+        html = String::from_utf8(stripped).ok()?;
+    }
+    None
+}
+
 #[napi]
 pub async fn get_content_from_html(
     html_buffer: Buffer,
@@ -379,13 +407,8 @@ pub async fn get_content_from_html(
     let internal_options: ConvertOptions = options.into();
 
     runtime::await_blocking(runtime::spawn_blocking(move || {
-        let html =
-            if parse_limits::exceeds_parse_limits(&html, parse_limits::ParseAs::Document, limits) {
-                ""
-            } else {
-                &html
-            };
-        convert(html, &internal_options).into()
+        let html = html_within_limits(html, &internal_options, limits).unwrap_or_default();
+        convert(&html, &internal_options).into()
     }))
     .await
 }
