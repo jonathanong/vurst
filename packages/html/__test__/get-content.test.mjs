@@ -17,3 +17,11 @@ test('getContentFromHtml extracts title, canonical URL, and content', async () =
   assert.equal(result.lang, 'en')
   assert.match(result.content, /Hello/)
 })
+
+test('getContentFromHtml returns nothing for HTML over its limits', async () => {
+  const html = Buffer.from(`<title>Deep</title>${'<div>'.repeat(20)}text`)
+  assert.equal((await getContentFromHtml(html, {})).content, 'text')
+  const refused = await getContentFromHtml(html, { maxDepth: 10 })
+  assert.equal(refused.content, '')
+  assert.equal(refused.title, undefined)
+})

@@ -61,12 +61,12 @@ import {
 
 | Function | Description |
 | --- | --- |
-| `sanitizeRssHtml(html, opts?)` | Sanitize raw RSS feed HTML with optional image-proxy URL rewriting. |
+| `sanitizeRssHtml(html, opts?)` | Sanitize raw RSS feed HTML with optional image-proxy URL rewriting. HTML over the `maxDepth` or `maxWorkPerByte` parse limit comes back empty. The defaults are in [`parse_limits.rs`](packages/html/src/parse_limits.rs). |
 | `sanitizeRssHtmlBatch(htmls, opts?)` | Batched form. |
 | `htmlToEmbeddingText(html)` | Convert HTML to clean text suitable for embedding models. |
 | `extractDomRemovals(htmlPages, opts?)` | Learn boilerplate CSS selectors across pages. Wraps `boilerstrip::learn`. |
 | `applyDomRemovalsToHtml(html, removals)` | Apply learned removals. Wraps `boilerstrip::apply_removals`. |
-| `getContentFromHtml(html, opts)` | Extract article content from HTML. Wraps `boilerstrip::convert`. |
+| `getContentFromHtml(html, opts)` | Extract article content from HTML. Wraps `boilerstrip::convert`. HTML over `maxDepth` or `maxWorkPerByte` comes back empty, as in `sanitizeRssHtml`. |
 | `sanitizePromptInjection(content, isTitle?)` | Strip prompt-injection patterns from text. |
 | `decodeHtml(html, contentType?)` | Decode raw HTML bytes using BOM, HTTP charset, early HTML meta charset, UTF-8, then Windows-1252 precedence. |
 

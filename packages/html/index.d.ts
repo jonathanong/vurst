@@ -10,6 +10,16 @@ export interface CrawlerHtmlToMarkdownOptions {
   linkHrefsToRemove?: Array<string>
   linkRelTokensToRemove?: Array<string>
   useTextDensityFilter?: boolean
+  /**
+   * The most elements that may be open at once (default 1000). HTML that nests deeper is refused:
+   * the result is empty.
+   */
+  maxDepth?: number
+  /**
+   * Parser steps allowed for each byte of HTML (default 32), on top of a fixed allowance for
+   * small documents. HTML that needs more is refused: the result is empty.
+   */
+  maxWorkPerByte?: number
 }
 
 export interface CrawlerHtmlToMarkdownResult {
@@ -46,12 +56,25 @@ export interface NapiSanitizeRssHtmlOptions {
   imageProxyUrlPrefix?: string
   /** Hex-encoded HMAC-SHA256 signing keys (newest first). Empty = dev mode (no sig). */
   imageProxySigningKeys?: Array<string>
+  /**
+   * The most elements that may be open at once (default 1000). HTML that nests deeper is refused:
+   * the result is empty.
+   */
+  maxDepth?: number
+  /**
+   * Parser steps allowed for each byte of HTML (default 32), on top of a fixed allowance for
+   * small documents. HTML that needs more is refused: the result is empty.
+   */
+  maxWorkPerByte?: number
 }
 
 export interface NapiSanitizeRssHtmlResult {
   /** Sanitized HTML safe for rendering. */
   html: Buffer
-  /** Raw `src` of the first external `<img>` found before proxying; `undefined` when none. */
+  /**
+   * Raw `src` of the first external `<img>` found before proxying; `undefined` when there is
+   * none, or when the HTML was refused for being over a parse limit.
+   */
   firstImageSrc?: string
 }
 

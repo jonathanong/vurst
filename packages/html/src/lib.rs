@@ -29,14 +29,17 @@ pub mod image_proxy {
     pub use vurst_shared::image_proxy::*;
 }
 
+mod parse_limits;
 pub mod sanitize_html;
 pub mod sanitize_prompt_injection;
 
 pub use embedding_content::html_to_embedding_text;
 pub use image_proxy::DEFAULT_IMAGE_PROXY_URL_PREFIX;
+pub use parse_limits::ParseLimits;
 pub use sanitize_html::{sanitize_rss_html_sync, SanitizeRssHtmlOptions, SanitizeRssHtmlResult};
 pub use sanitize_prompt_injection::sanitize_prompt_injection_sync;
 
+use boilerstrip::convert::strip::strip_elements;
 use boilerstrip::{apply_removals, convert, learn, ConvertOptions, LearnOptions, Removals};
 
 /// Maximum input size for all functions (10 MiB). Batch functions check the
@@ -84,6 +87,12 @@ pub struct NapiSanitizeRssHtmlOptions {
     pub image_proxy_url_prefix: Option<String>,
     /// Hex-encoded HMAC-SHA256 signing keys (newest first). Empty = dev mode (no sig).
     pub image_proxy_signing_keys: Option<Vec<String>>,
+    /// The most elements that may be open at once (default 1000). HTML that nests deeper is refused:
+    /// the result is empty.
+    pub max_depth: Option<u32>,
+    /// Parser steps allowed for each byte of HTML (default 32), on top of a fixed allowance for
+    /// small documents. HTML that needs more is refused: the result is empty.
+    pub max_work_per_byte: Option<u32>,
 }
 
 impl NapiSanitizeRssHtmlOptions {
@@ -97,6 +106,7 @@ impl NapiSanitizeRssHtmlOptions {
             image_proxy_signing_keys: self
                 .image_proxy_signing_keys
                 .map_or_else(std::sync::Arc::default, std::sync::Arc::from),
+            parse_limits: ParseLimits::from_options(self.max_depth, self.max_work_per_byte),
         }
     }
 }
@@ -105,7 +115,8 @@ impl NapiSanitizeRssHtmlOptions {
 pub struct NapiSanitizeRssHtmlResult {
     /// Sanitized HTML safe for rendering.
     pub html: Buffer,
-    /// Raw `src` of the first external `<img>` found before proxying; `undefined` when none.
+    /// Raw `src` of the first external `<img>` found before proxying; `undefined` when there is
+    /// none, or when the HTML was refused for being over a parse limit.
     pub first_image_src: Option<String>,
 }
 
@@ -298,7 +309,7 @@ pub async fn apply_dom_removals_to_html(
 // ============================================================================
 
 #[napi(object)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct CrawlerHtmlToMarkdownOptions {
     pub css_selectors_to_remove: Option<Vec<String>>,
     pub content_selectors: Option<Vec<String>>,
@@ -306,6 +317,12 @@ pub struct CrawlerHtmlToMarkdownOptions {
     pub link_hrefs_to_remove: Option<Vec<String>>,
     pub link_rel_tokens_to_remove: Option<Vec<String>>,
     pub use_text_density_filter: Option<bool>,
+    /// The most elements that may be open at once (default 1000). HTML that nests deeper is refused:
+    /// the result is empty.
+    pub max_depth: Option<u32>,
+    /// Parser steps allowed for each byte of HTML (default 32), on top of a fixed allowance for
+    /// small documents. HTML that needs more is refused: the result is empty.
+    pub max_work_per_byte: Option<u32>,
 }
 
 impl From<CrawlerHtmlToMarkdownOptions> for ConvertOptions {
@@ -346,6 +363,22 @@ impl From<boilerstrip::ConvertResult> for CrawlerHtmlToMarkdownResult {
     }
 }
 
+/// Whether `convert` would parse HTML over the limits.
+///
+/// `convert` removes elements from the text once and parses what is left, which can nest much
+/// deeper than the input did. This removes the same elements to check exactly what it will parse.
+/// The input is checked first, so HTML that is already over the limits costs no removal.
+fn converter_exceeds_limits(html: &str, options: &ConvertOptions, limits: ParseLimits) -> bool {
+    let exceeds = |html: &str| {
+        parse_limits::exceeds_parse_limits(html, parse_limits::ParseAs::Document, limits)
+    };
+    exceeds(html)
+        || match String::from_utf8(strip_elements(html, &options.css_selectors_to_remove)) {
+            Ok(stripped) => exceeds(&stripped),
+            Err(_) => true,
+        }
+}
+
 #[napi]
 pub async fn get_content_from_html(
     html_buffer: Buffer,
@@ -360,10 +393,12 @@ pub async fn get_content_from_html(
     let html = String::from_utf8(html_buffer.into())
         .map_err(|e| Error::from_reason(format!("Invalid UTF-8 in HTML: {e}")))?;
 
+    let limits = ParseLimits::from_options(options.max_depth, options.max_work_per_byte);
     let internal_options: ConvertOptions = options.into();
 
     runtime::await_blocking(runtime::spawn_blocking(move || {
-        convert(&html, &internal_options).into()
+        let refused = converter_exceeds_limits(&html, &internal_options, limits);
+        convert(if refused { "" } else { &html }, &internal_options).into()
     }))
     .await
 }

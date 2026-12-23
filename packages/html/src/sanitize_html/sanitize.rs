@@ -1,3 +1,4 @@
+use crate::parse_limits::{exceeds_parse_limits, ParseAs, ParseLimits};
 use crate::serialize_fragment_body;
 use ammonia::{Builder, UrlRelative};
 use std::borrow::Cow;
@@ -72,6 +73,8 @@ pub struct SanitizeRssHtmlOptions {
     pub image_proxy_url_prefix: Arc<str>,
     /// Hex-encoded HMAC-SHA256 signing keys (newest first). Empty = dev mode (no sig).
     pub image_proxy_signing_keys: Arc<[String]>,
+    /// HTML over these limits is refused.
+    pub parse_limits: ParseLimits,
 }
 
 impl Default for SanitizeRssHtmlOptions {
@@ -80,6 +83,7 @@ impl Default for SanitizeRssHtmlOptions {
             proxy_images: false,
             image_proxy_url_prefix: Arc::from(DEFAULT_IMAGE_PROXY_URL_PREFIX),
             image_proxy_signing_keys: Arc::default(),
+            parse_limits: ParseLimits::default(),
         }
     }
 }
@@ -89,7 +93,8 @@ pub struct SanitizeRssHtmlResult {
     /// Sanitized HTML safe for rendering.
     pub html: String,
     /// The raw `src` of the first external `<img>` found in the original HTML,
-    /// before any proxying. `None` when no external image was present.
+    /// before any proxying. `None` when no external image was present, or when
+    /// the HTML, or the sanitized output, was over `parse_limits`.
     pub first_image_src: Option<String>,
 }
 
@@ -107,10 +112,11 @@ pub struct SanitizeRssHtmlResult {
 /// Returns [`SanitizeRssHtmlResult`] containing the sanitized HTML and the raw
 /// `src` of the first external image found (for thumbnail extraction).
 ///
-/// Returns a result with an empty string when `html` is empty; cannot fail on
-/// malformed HTML because `scraper::Html::parse_fragment` is infallible.
+/// Returns an empty result when `html` is empty, or when it or the sanitized output is over
+/// `opts.parse_limits`. Cannot fail on malformed HTML because
+/// `scraper::Html::parse_fragment` is infallible.
 pub fn sanitize_rss_html_sync(html: &str, opts: &SanitizeRssHtmlOptions) -> SanitizeRssHtmlResult {
-    if html.is_empty() {
+    if html.is_empty() || exceeds_parse_limits(html, ParseAs::Fragment, opts.parse_limits) {
         return SanitizeRssHtmlResult {
             html: String::new(),
             first_image_src: None,
@@ -125,6 +131,13 @@ pub fn sanitize_rss_html_sync(html: &str, opts: &SanitizeRssHtmlOptions) -> Sani
     // Pass 2 only when needed: most RSS items do not contain containers that
     // became empty after sanitization, so avoid reparsing those fragments.
     let html = if may_have_empty_container(&sanitized) {
+        // Unwrapping a disallowed tag can make the output costlier to parse than the input was.
+        if exceeds_parse_limits(&sanitized, ParseAs::Fragment, opts.parse_limits) {
+            return SanitizeRssHtmlResult {
+                html: String::new(),
+                first_image_src: None,
+            };
+        }
         remove_empty_containers_from_html(&sanitized)
     } else {
         sanitized
