@@ -76,6 +76,21 @@ fn adding_attributes_to_an_open_element_costs_work() {
 }
 
 #[test]
+fn every_attribute_that_a_tag_adds_costs_work() {
+    let attributes: Vec<String> = (0..20_000).map(|i| format!("a{i}")).collect();
+    let html: String = attributes
+        .chunks(1_000)
+        .map(|names| format!("<html {}>", names.join(" ")))
+        .collect();
+    for parse_as in [ParseAs::Document, ParseAs::Fragment] {
+        assert!(
+            exceeds_parse_limits(&html, parse_as, ParseLimits::default()),
+            "{parse_as:?}"
+        );
+    }
+}
+
+#[test]
 fn nested_framesets_count_in_a_document() {
     let html = "<frameset>".repeat(2_000);
     assert!(exceeds_parse_limits(

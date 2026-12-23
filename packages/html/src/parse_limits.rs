@@ -254,7 +254,9 @@ impl TreeSink for CostSink {
     /// A repeated `<html>` or `<body>` tag adds its attributes to the element that is already open.
     fn add_attrs_if_missing(&self, target: &Rc<Node>, attrs: Vec<Attribute>) {
         let count = target.attribute_count.get() + attrs.len();
-        self.spend(MERGED_ATTRIBUTE_COST * count as u64);
+        // Each added attribute can move the whole list. A tag that adds none still costs a search.
+        let searches = attrs.len().max(1) as u64;
+        self.spend(MERGED_ATTRIBUTE_COST * count as u64 * searches);
         target.attribute_count.set(count);
     }
 
