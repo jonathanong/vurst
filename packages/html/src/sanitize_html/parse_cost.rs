@@ -184,3 +184,37 @@ impl TreeSink for CostSink {
         handle.is_integration_point
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_html_is_measured() {
+        let html = concat!(
+            "<!doctype html><html lang=en><body class=a><!-- comment --><?target data?>",
+            "<table>text<b>bold<tr><td>cell</table>",
+            "<b><i><p>misnested</b></i></p>",
+            "<template><td>cell</template>",
+            "<select><option>one<option>two</select>",
+            "<math><annotation-xml encoding=text/html><p>text</annotation-xml></math>",
+        );
+        assert!(!is_too_costly_to_parse(html));
+    }
+
+    #[test]
+    fn callbacks_that_fragments_do_not_reach_cost_nothing() {
+        let cost = Rc::new(Cell::new(0));
+        let sink = CostSink {
+            cost: Rc::clone(&cost),
+            open_formatting: Rc::default(),
+        };
+        let text = StrTendril::new;
+        let node = sink.create_pi(text(), text());
+        sink.append_doctype_to_document(text(), text(), text());
+        sink.set_quirks_mode(QuirksMode::NoQuirks);
+        sink.append_before_sibling(&node, NodeOrText::AppendText(text()));
+        sink.finish();
+        assert_eq!(cost.get(), 0);
+    }
+}
