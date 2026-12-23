@@ -1,3 +1,4 @@
+use super::parse_cost::is_too_costly_to_parse;
 use crate::serialize_fragment_body;
 use ammonia::{Builder, UrlRelative};
 use std::borrow::Cow;
@@ -107,10 +108,11 @@ pub struct SanitizeRssHtmlResult {
 /// Returns [`SanitizeRssHtmlResult`] containing the sanitized HTML and the raw
 /// `src` of the first external image found (for thumbnail extraction).
 ///
-/// Returns a result with an empty string when `html` is empty; cannot fail on
-/// malformed HTML because `scraper::Html::parse_fragment` is infallible.
+/// Returns an empty result when `html` is empty, or when parsing it would take far more work than
+/// its size suggests, such as thousands of nested elements. Cannot fail on malformed HTML because
+/// `scraper::Html::parse_fragment` is infallible.
 pub fn sanitize_rss_html_sync(html: &str, opts: &SanitizeRssHtmlOptions) -> SanitizeRssHtmlResult {
-    if html.is_empty() {
+    if html.is_empty() || is_too_costly_to_parse(html) {
         return SanitizeRssHtmlResult {
             html: String::new(),
             first_image_src: None,
@@ -125,6 +127,13 @@ pub fn sanitize_rss_html_sync(html: &str, opts: &SanitizeRssHtmlOptions) -> Sani
     // Pass 2 only when needed: most RSS items do not contain containers that
     // became empty after sanitization, so avoid reparsing those fragments.
     let html = if may_have_empty_container(&sanitized) {
+        // Unwrapping a disallowed tag can make the output costlier to parse than the input was.
+        if is_too_costly_to_parse(&sanitized) {
+            return SanitizeRssHtmlResult {
+                html: String::new(),
+                first_image_src: None,
+            };
+        }
         remove_empty_containers_from_html(&sanitized)
     } else {
         sanitized

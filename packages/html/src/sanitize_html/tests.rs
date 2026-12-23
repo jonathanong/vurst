@@ -279,3 +279,60 @@ fn empty_container_preflight_detects_cleanup_candidates() {
         "<section>&#32;</section>"
     ));
 }
+
+#[test]
+fn costly_nesting_is_refused() {
+    let distinct_formatting: String = (0..16_000).map(|i| format!("<b id={i}>")).collect();
+    let cases = [
+        ("nested blocks", "<div>".repeat(16_000)),
+        ("nested lists", "<ul><li>".repeat(16_000)),
+        ("blocks nested in links", "<a><div>".repeat(16_000)),
+        (
+            "open formatting tags with different attributes",
+            distinct_formatting,
+        ),
+    ];
+    for (name, open_tags) in cases {
+        let html = format!(r#"<img src="https://example.com/a.jpg">{open_tags}text"#);
+        let result = sanitize(&html);
+        assert_eq!(result.html, "", "{name}");
+        assert!(result.first_image_src.is_none(), "{name}");
+    }
+}
+
+#[test]
+fn nesting_that_only_the_output_has_is_refused() {
+    // The parser stops its search at <applet>, which the sanitizer then unwraps. The empty <p>
+    // is what makes the sanitizer parse its own output.
+    let html = format!("<p></p>{}text", "<div><applet>".repeat(16_000));
+    assert!(!super::parse_cost::is_too_costly_to_parse(&html));
+    assert_eq!(sanitize(&html).html, "");
+}
+
+#[test]
+fn large_ordinary_html_is_kept() {
+    let article =
+        "<p>Some <b>bold</b> text, <a href=\"https://example.com/\" title=t>a link</a>.</p>";
+    let cases = [
+        ("long article", article.repeat(10_000)),
+        (
+            "article in nested wrappers",
+            format!("{}{}", "<div>".repeat(60), article.repeat(5_000)),
+        ),
+        (
+            "tables in nested tables",
+            format!(
+                "{}{}",
+                "<table><tr><td>".repeat(60),
+                "<table><tr><td>text</td></tr></table>".repeat(5_000)
+            ),
+        ),
+        (
+            "unclosed and misnested tags",
+            "<p><b>Title<p>text <i>it</b> more</i><br><li>text".repeat(3_000),
+        ),
+    ];
+    for (name, html) in cases {
+        assert!(sanitize(&html).html.contains("text"), "{name}");
+    }
+}

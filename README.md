@@ -61,7 +61,7 @@ import {
 
 | Function | Description |
 | --- | --- |
-| `sanitizeRssHtml(html, opts?)` | Sanitize raw RSS feed HTML with optional image-proxy URL rewriting. |
+| `sanitizeRssHtml(html, opts?)` | Sanitize raw RSS feed HTML with optional image-proxy URL rewriting. Returns empty HTML when the input would take far more work to parse than its size suggests, such as thousands of nested elements. |
 | `sanitizeRssHtmlBatch(htmls, opts?)` | Batched form. |
 | `htmlToEmbeddingText(html)` | Convert HTML to clean text suitable for embedding models. |
 | `extractDomRemovals(htmlPages, opts?)` | Learn boilerplate CSS selectors across pages. Wraps `boilerstrip::learn`. |
