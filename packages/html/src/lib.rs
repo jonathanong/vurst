@@ -317,6 +317,9 @@ pub struct CrawlerHtmlToMarkdownOptions {
     pub link_hrefs_to_remove: Option<Vec<String>>,
     pub link_rel_tokens_to_remove: Option<Vec<String>>,
     pub use_text_density_filter: Option<bool>,
+    /// Escape text that looks like Markdown or HTML (default false), so that a renderer shows it
+    /// as it was on the page. Use it when the Markdown will be rendered.
+    pub escape_text: Option<bool>,
     /// The most elements that may be open at once (default 1000). HTML that nests deeper is refused:
     /// the result is empty.
     pub max_depth: Option<u32>,
@@ -334,6 +337,7 @@ impl From<CrawlerHtmlToMarkdownOptions> for ConvertOptions {
             link_hrefs_to_remove: opts.link_hrefs_to_remove.unwrap_or_default(),
             link_rel_tokens_to_remove: opts.link_rel_tokens_to_remove.unwrap_or_default(),
             use_text_density_filter: opts.use_text_density_filter.unwrap_or_default(),
+            escape_text: opts.escape_text.unwrap_or_default(),
             removals: None,
         }
     }

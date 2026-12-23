@@ -25,3 +25,12 @@ test('getContentFromHtml returns nothing for HTML over its limits', async () => 
   assert.equal(refused.content, '')
   assert.equal(refused.title, undefined)
 })
+
+test('getContentFromHtml escapes text that looks like Markdown only when asked', async () => {
+  const html = Buffer.from('<p>5 * 3 &lt;b&gt; <b><a href="/a">bold</a></b></p>')
+  assert.equal((await getContentFromHtml(html, {})).content, '5 * 3 <b> **[bold](/a)**')
+  assert.equal(
+    (await getContentFromHtml(html, { escapeText: true })).content,
+    '5 \\* 3 \\<b> **[bold](/a)**',
+  )
+})
