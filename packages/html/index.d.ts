@@ -11,6 +11,11 @@ export interface CrawlerHtmlToMarkdownOptions {
   linkRelTokensToRemove?: Array<string>
   useTextDensityFilter?: boolean
   /**
+   * Escape text that looks like Markdown or HTML (default false), so that a renderer shows it
+   * as it was on the page. Use it when the Markdown will be rendered.
+   */
+  escapeText?: boolean
+  /**
    * The most elements that may be open at once (default 1000). HTML that nests deeper is refused:
    * the result is empty.
    */

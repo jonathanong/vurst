@@ -6,40 +6,73 @@
 
 use boilerstrip::{convert, ConvertOptions};
 use regex::Regex;
+use scraper::{node::Text, Html, Node, Selector};
 use std::sync::LazyLock;
 
-/// Matches inline markdown images: `![alt](url)` — capture group 1 is alt text.
-/// Must be applied before `LINK_REGEX` to prevent the link pattern from
-/// consuming the alt-text brackets inside an image.
-static IMAGE_REGEX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"!\[([^\]]*)\]\([^)]*\)").expect("BUG: invalid IMAGE_REGEX"));
-
-/// Matches inline markdown links: `[text](url)` — capture group 1 is link text.
-static LINK_REGEX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)").expect("BUG: invalid LINK_REGEX"));
-
-/// Matches reference-style link definitions at the start of a line:
-/// `[label]: url` or `[label]: url "title"`.
+/// Matches reference-style link definitions, `[label]: url` or `[label]: url "title"`, that fill a
+/// line. Text after a label and colon stays unless it is a URL.
 static REF_LINK_DEF_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^\[[^\]]+\]:[^\n]*\n?").expect("BUG: invalid REF_LINK_DEF_REGEX")
+    Regex::new(r#"(?m)^\[[^\]\n]+\]:[ \t]*<?[A-Za-z][A-Za-z0-9+.-]*://\S+(?:[ \t]+["'(][^\n]*)?[ \t]*$\n?"#)
+        .expect("BUG: invalid REF_LINK_DEF_REGEX")
 });
+
+/// Links within the page are left out, because `convert` removes them together with their text.
+static LINK_SELECTOR: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse(r##"a[href]:not([href^="#"])"##).expect("BUG: invalid LINK_SELECTOR")
+});
+
+static IMAGE_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("img").expect("BUG: invalid IMAGE_SELECTOR"));
+
+/// Replaces each link with its content and each image with its alt text, so that the Markdown has
+/// no URL to strip: a pattern cannot tell where every Markdown link ends.
+///
+/// This edits the parsed page, not its source: a link's tag also closes an earlier unclosed anchor.
+fn without_urls(html: &str) -> String {
+    let mut page = Html::parse_document(html);
+    let images: Vec<_> = page
+        .select(&IMAGE_SELECTOR)
+        .map(|image| (image.id(), image.attr("alt").unwrap_or_default().into()))
+        .collect();
+    for (id, text) in images {
+        let mut image = page
+            .tree
+            .get_mut(id)
+            .expect("BUG: selected image not in tree");
+        image.insert_before(Node::Text(Text { text }));
+        image.detach();
+    }
+    let links: Vec<_> = page
+        .select(&LINK_SELECTOR)
+        .map(|link| (link.id(), link.children().map(|child| child.id()).collect()))
+        .collect();
+    for (id, children) in links {
+        let children: Vec<_> = children;
+        let mut link = page
+            .tree
+            .get_mut(id)
+            .expect("BUG: selected link not in tree");
+        for child in children {
+            link.insert_id_before(child);
+        }
+        link.detach();
+    }
+    page.html()
+}
 
 /// Convert HTML to clean text suitable for vector embedding.
 ///
 /// Pipeline:
-/// 1. Convert HTML to markdown via `boilerstrip::convert`
-/// 2. Replace `![alt](url)` with `alt` (keep image alt text, drop URL)
-/// 3. Replace `[text](url)` with `text` (keep link text, drop URL)
-/// 4. Remove reference-style link definitions `[ref]: url`
+/// 1. Replace links with their content and images with their alt text
+/// 2. Convert HTML to markdown via `boilerstrip::convert`
+/// 3. Remove reference-style link definitions `[ref]: url`
 ///
 /// URLs are noise for semantic similarity — stripping them reduces token
 /// usage and improves embedding quality.
 pub fn html_to_embedding_text(html: &str) -> String {
-    let markdown = convert(html, &ConvertOptions::default()).content;
-    // Images must be replaced before links to prevent the link pattern
-    // from consuming the alt-text brackets in `![alt](url)`.
-    let without_images = IMAGE_REGEX.replace_all(&markdown, "$1");
-    let without_links = LINK_REGEX.replace_all(&without_images, "$1");
-    let without_ref_defs = REF_LINK_DEF_REGEX.replace_all(&without_links, "");
-    without_ref_defs.trim().to_string()
+    let markdown = convert(&without_urls(html), &ConvertOptions::default()).content;
+    REF_LINK_DEF_REGEX
+        .replace_all(&markdown, "")
+        .trim()
+        .to_string()
 }

@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 vurst-runtime-rs = { path = "../runtime" }
 ammonia = "4.1.2"
 anyhow = "1"
-boilerstrip = "0.4"
+boilerstrip = "0.5"
 ego-tree = "0.11"
 encoding_rs = "0.8"
 entities = "1.0.1"

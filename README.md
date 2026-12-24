@@ -66,7 +66,7 @@ import {
 | `htmlToEmbeddingText(html)` | Convert HTML to clean text suitable for embedding models. |
 | `extractDomRemovals(htmlPages, opts?)` | Learn boilerplate CSS selectors across pages. Wraps `boilerstrip::learn`. |
 | `applyDomRemovalsToHtml(html, removals)` | Apply learned removals. Wraps `boilerstrip::apply_removals`. |
-| `getContentFromHtml(html, opts)` | Extract article content from HTML. Wraps `boilerstrip::convert`. HTML over `maxDepth` or `maxWorkPerByte` comes back empty, as in `sanitizeRssHtml`. |
+| `getContentFromHtml(html, opts)` | Extract article content from HTML. Wraps `boilerstrip::convert`. Set `escapeText` when you will render the Markdown. HTML over `maxDepth` or `maxWorkPerByte` comes back empty, as in `sanitizeRssHtml`. |
 | `sanitizePromptInjection(content, isTitle?)` | Strip prompt-injection patterns from text. |
 | `decodeHtml(html, contentType?)` | Decode raw HTML bytes using BOM, HTTP charset, early HTML meta charset, UTF-8, then Windows-1252 precedence. |
 

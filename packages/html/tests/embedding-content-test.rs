@@ -115,7 +115,7 @@ fn test_multiple_links_stripped() {
 
 #[test]
 fn test_image_before_link_in_same_content() {
-    // Ensures image regex runs before link regex to avoid link pattern consuming image alt text
+    // An image and a link in one paragraph both keep their text and lose their URL
     let html = "<p><img src=\"img.jpg\" alt=\"photo\"> and <a href=\"url\">text</a></p>";
     let result = html_to_embedding_text(html);
     assert!(result.contains("photo"), "image alt should be kept");
@@ -232,5 +232,95 @@ fn test_strips_reference_style_link_definitions_with_brackets() {
     assert!(
         !result.contains("https://example.com"),
         "reference URL should be stripped"
+    );
+}
+
+#[test]
+fn keeps_alt_text_as_written() {
+    for (alt, expected) in [
+        ("[a", "[a"),
+        ("a] b", "a] b"),
+        ("Figure [1]", "Figure [1]"),
+        (r"C:\dir", r"C:\dir"),
+        ("Q&amp;A &lt;b&gt; <i> &quot;x&quot;", r#"Q&A <b> <i> "x""#),
+    ] {
+        let html = format!(r#"<p>See <img src="/x.png" alt="{alt}"> here</p>"#);
+        assert_eq!(
+            html_to_embedding_text(&html),
+            format!("See {expected} here")
+        );
+    }
+}
+
+#[test]
+fn leaves_no_part_of_a_url() {
+    for (html, expected) in [
+        (
+            r#"<b><a href="https://en.wikipedia.org/wiki/Rust_(programming_language)">Rust</a></b>"#,
+            "**Rust**",
+        ),
+        (
+            r#"<b><a href="https://example.com/a">[PDF]</a></b>"#,
+            "**[PDF]**",
+        ),
+        (
+            r#"<b><a href="https://example.com/a">a] b</a></b>"#,
+            "**a] b**",
+        ),
+        (r#"<b><img src="/a_(1).png" alt="x"></b>"#, "**x**"),
+        (
+            r#"<a href="/a_((b))"><img src="/c.png" alt="[d"> e</a>"#,
+            "[d e",
+        ),
+        (r#"<A HREF='/a'>One</A> <a href=/b>two</a>"#, "One two"),
+    ] {
+        assert_eq!(html_to_embedding_text(html), expected, "{html}");
+    }
+}
+
+#[test]
+fn drops_links_within_the_page() {
+    let html = r##"<p>Intro <a href="#top">Back to top</a><a name="x">Anchor</a></p>"##;
+    assert_eq!(html_to_embedding_text(html), "Intro");
+}
+
+#[test]
+fn keeps_the_text_after_an_unclosed_anchor() {
+    for anchor in [
+        r#"<a name="s1">"#,
+        r#"<a name="s1"/>"#,
+        r##"<a href="#s1">"##,
+    ] {
+        let html =
+            format!(r#"<p>Start {anchor}Intro. <a href="/x">docs</a> for more.</p><p>Next</p>"#);
+        assert_eq!(
+            html_to_embedding_text(&html),
+            "Start docs for more.\n\nNext",
+            "{anchor}"
+        );
+    }
+}
+
+#[test]
+fn keeps_text_after_a_bracketed_label() {
+    for (html, expected) in [
+        (
+            r#"<p><a href="https://e.com/v">[Video]</a>: Launch day</p>"#,
+            "[Video]: Launch day",
+        ),
+        (
+            "<p>[Update]: The API shuts down Friday.</p>",
+            "[Update]: The API shuts down Friday.",
+        ),
+    ] {
+        assert_eq!(html_to_embedding_text(html), expected);
+    }
+}
+
+#[test]
+fn replaces_image_tags_that_parse_as_img() {
+    assert_eq!(
+        html_to_embedding_text(r#"<p>See <image src="/a.png" alt="x"> here</p>"#),
+        "See x here"
     );
 }
