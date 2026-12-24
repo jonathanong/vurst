@@ -2602,7 +2602,6 @@ dependencies = [
  "entities",
  "html-escape",
  "html5ever",
- "lol_html",
  "napi",
  "napi-build",
  "napi-derive",

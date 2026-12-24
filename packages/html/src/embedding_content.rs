@@ -5,34 +5,59 @@
 //! compact, semantically rich text suitable as input to vector embedding APIs.
 
 use boilerstrip::{convert, ConvertOptions};
-use lol_html::html_content::ContentType;
-use lol_html::{element, rewrite_str, RewriteStrSettings};
 use regex::Regex;
+use scraper::{node::Text, Html, Node, Selector};
 use std::sync::LazyLock;
 
-/// Matches reference-style link definitions at the start of a line:
-/// `[label]: url` or `[label]: url "title"`.
+/// Matches reference-style link definitions, `[label]: url` or `[label]: url "title"`, that fill a
+/// line. Text after a label and colon stays unless it is a URL.
 static REF_LINK_DEF_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^\[[^\]]+\]:[^\n]*\n?").expect("BUG: invalid REF_LINK_DEF_REGEX")
+    Regex::new(r#"(?m)^\[[^\]\n]+\]:[ \t]*<?[A-Za-z][A-Za-z0-9+.-]*://\S+(?:[ \t]+["'(][^\n]*)?[ \t]*$\n?"#)
+        .expect("BUG: invalid REF_LINK_DEF_REGEX")
 });
 
+/// Links within the page are left out, because `convert` removes them together with their text.
+static LINK_SELECTOR: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse(r##"a[href]:not([href^="#"])"##).expect("BUG: invalid LINK_SELECTOR")
+});
+
+static IMAGE_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("img").expect("BUG: invalid IMAGE_SELECTOR"));
+
 /// Replaces each link with its content and each image with its alt text, so that the Markdown has
-/// no URL to strip: a pattern cannot tell where every Markdown link ends. Links within the page
-/// stay, because `convert` removes them together with their text.
+/// no URL to strip: a pattern cannot tell where every Markdown link ends.
+///
+/// This edits the parsed page, not its source: a link's tag also closes an earlier unclosed anchor.
 fn without_urls(html: &str) -> String {
-    let settings = RewriteStrSettings::new()
-        .append_element_content_handler(element!(r##"a[href]:not([href^="#"])"##, |link| {
-            link.remove_and_keep_content();
-            Ok(())
-        }))
-        .append_element_content_handler(element!("img", |image| {
-            // The value is HTML source, so its entities are still encoded.
-            let alt = image.get_attribute("alt").unwrap_or_default();
-            image.replace(&alt.replace('<', "&lt;"), ContentType::Html);
-            Ok(())
-        }))
-        .with_strict(false);
-    rewrite_str(html, settings).expect("BUG: no handler fails and memory has no limit")
+    let mut page = Html::parse_document(html);
+    let images: Vec<_> = page
+        .select(&IMAGE_SELECTOR)
+        .map(|image| (image.id(), image.attr("alt").unwrap_or_default().into()))
+        .collect();
+    for (id, text) in images {
+        let mut image = page
+            .tree
+            .get_mut(id)
+            .expect("BUG: selected image not in tree");
+        image.insert_before(Node::Text(Text { text }));
+        image.detach();
+    }
+    let links: Vec<_> = page
+        .select(&LINK_SELECTOR)
+        .map(|link| (link.id(), link.children().map(|child| child.id()).collect()))
+        .collect();
+    for (id, children) in links {
+        let children: Vec<_> = children;
+        let mut link = page
+            .tree
+            .get_mut(id)
+            .expect("BUG: selected link not in tree");
+        for child in children {
+            link.insert_id_before(child);
+        }
+        link.detach();
+    }
+    page.html()
 }
 
 /// Convert HTML to clean text suitable for vector embedding.
