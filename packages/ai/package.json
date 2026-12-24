@@ -1,6 +1,6 @@
 {
   "name": "@jongleberry/vurst-ai",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Rust + N-API: AI-generated text detection.",
   "main": "index.js",
   "types": "index.d.ts",
@@ -47,9 +47,9 @@
     "@types/node": "^26"
   },
   "optionalDependencies": {
-    "@jongleberry/vurst-ai-darwin-arm64": "0.7.0",
-    "@jongleberry/vurst-ai-darwin-x64": "0.7.0",
-    "@jongleberry/vurst-ai-linux-arm64-gnu": "0.7.0",
-    "@jongleberry/vurst-ai-linux-x64-gnu": "0.7.0"
+    "@jongleberry/vurst-ai-darwin-arm64": "0.8.0",
+    "@jongleberry/vurst-ai-darwin-x64": "0.8.0",
+    "@jongleberry/vurst-ai-linux-arm64-gnu": "0.8.0",
+    "@jongleberry/vurst-ai-linux-x64-gnu": "0.8.0"
   }
 }
