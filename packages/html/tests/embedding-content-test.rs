@@ -236,9 +236,50 @@ fn test_strips_reference_style_link_definitions_with_brackets() {
 }
 
 #[test]
-fn keeps_brackets_and_backslashes_in_alt_text() {
-    for alt in ["[a", "a] b", "Figure [1]", r"C:\dir"] {
+fn keeps_alt_text_as_written() {
+    for (alt, expected) in [
+        ("[a", "[a"),
+        ("a] b", "a] b"),
+        ("Figure [1]", "Figure [1]"),
+        (r"C:\dir", r"C:\dir"),
+        ("Q&amp;A &lt;b&gt; <i> &quot;x&quot;", r#"Q&A <b> <i> "x""#),
+    ] {
         let html = format!(r#"<p>See <img src="/x.png" alt="{alt}"> here</p>"#);
-        assert_eq!(html_to_embedding_text(&html), format!("See {alt} here"));
+        assert_eq!(
+            html_to_embedding_text(&html),
+            format!("See {expected} here")
+        );
     }
+}
+
+#[test]
+fn leaves_no_part_of_a_url() {
+    for (html, expected) in [
+        (
+            r#"<b><a href="https://en.wikipedia.org/wiki/Rust_(programming_language)">Rust</a></b>"#,
+            "**Rust**",
+        ),
+        (
+            r#"<b><a href="https://example.com/a">[PDF]</a></b>"#,
+            "**[PDF]**",
+        ),
+        (
+            r#"<b><a href="https://example.com/a">a] b</a></b>"#,
+            "**a] b**",
+        ),
+        (r#"<b><img src="/a_(1).png" alt="x"></b>"#, "**x**"),
+        (
+            r#"<a href="/a_((b))"><img src="/c.png" alt="[d"> e</a>"#,
+            "[d e",
+        ),
+        (r#"<A HREF='/a'>One</A> <a href=/b>two</a>"#, "One two"),
+    ] {
+        assert_eq!(html_to_embedding_text(html), expected, "{html}");
+    }
+}
+
+#[test]
+fn drops_links_within_the_page() {
+    let html = r##"<p>Intro <a href="#top">Back to top</a><a name="x">Anchor</a></p>"##;
+    assert_eq!(html_to_embedding_text(html), "Intro");
 }
