@@ -12,7 +12,7 @@ fn test_invalid_utf8_in_apply_dom_removals() {
         html_to_remove: vec![],
     };
 
-    match rt.block_on(apply_dom_removals_to_html(buffer, removals)) {
+    match rt.block_on(apply_dom_removals_to_html(buffer, removals, None)) {
         Ok(_) => panic!("Expected error for invalid UTF-8"),
         Err(err) => {
             assert_eq!(
@@ -34,7 +34,7 @@ fn test_apply_dom_removals_to_html_size_limit() {
             html_to_remove: vec![],
         };
 
-        let result = apply_dom_removals_to_html(buffer, removals).await;
+        let result = apply_dom_removals_to_html(buffer, removals, None).await;
         assert!(result.is_err());
         match result {
             Err(e) => {

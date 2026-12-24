@@ -4,13 +4,15 @@
 //! image URLs) while preserving text content and alt text. This produces
 //! compact, semantically rich text suitable as input to vector embedding APIs.
 
+use crate::converter_exceeds_limits;
+use crate::parse_limits::ParseLimits;
 use boilerstrip::{convert, ConvertOptions};
 use regex::Regex;
 use scraper::{node::Text, Html, Node, Selector};
 use std::sync::LazyLock;
 
 /// Matches reference-style link definitions, `[label]: url` or `[label]: url "title"`, that fill a
-/// line. Text after a label and colon stays unless it is a URL.
+/// line. Only `scheme://` URLs count, and all that follows a quote or parenthesis is the title.
 static REF_LINK_DEF_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)^\[[^\]\n]+\]:[ \t]*<?[A-Za-z][A-Za-z0-9+.-]*://\S+(?:[ \t]+["'(][^\n]*)?[ \t]*$\n?"#)
         .expect("BUG: invalid REF_LINK_DEF_REGEX")
@@ -69,8 +71,23 @@ fn without_urls(html: &str) -> String {
 ///
 /// URLs are noise for semantic similarity — stripping them reduces token
 /// usage and improves embedding quality.
+///
+/// HTML over the default parse limits gives an empty text.
 pub fn html_to_embedding_text(html: &str) -> String {
-    let markdown = convert(&without_urls(html), &ConvertOptions::default()).content;
+    html_to_embedding_text_within(html, ParseLimits::default())
+}
+
+pub(crate) fn html_to_embedding_text_within(html: &str, limits: ParseLimits) -> String {
+    let options = ConvertOptions::default();
+    if converter_exceeds_limits(html, &options.css_selectors_to_remove, limits) {
+        return String::new();
+    }
+    let page = without_urls(html);
+    // The page is parsed again, and what is left of it can nest differently.
+    if converter_exceeds_limits(&page, &options.css_selectors_to_remove, limits) {
+        return String::new();
+    }
+    let markdown = convert(&page, &options).content;
     REF_LINK_DEF_REGEX
         .replace_all(&markdown, "")
         .trim()

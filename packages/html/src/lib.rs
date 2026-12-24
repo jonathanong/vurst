@@ -189,8 +189,28 @@ pub async fn sanitize_rss_html_batch(
 // html_to_embedding_text
 // ============================================================================
 
+/// Limits on HTML from people you do not trust. HTML over a limit is refused: the result is empty.
+#[napi(object)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HtmlParseLimitOptions {
+    /// The most elements that may be open at once (default 1000).
+    pub max_depth: Option<u32>,
+    /// Parser steps allowed for each byte of HTML (default 32), on top of a fixed allowance for
+    /// small documents.
+    pub max_work_per_byte: Option<u32>,
+}
+
+impl From<HtmlParseLimitOptions> for ParseLimits {
+    fn from(options: HtmlParseLimitOptions) -> Self {
+        ParseLimits::from_options(options.max_depth, options.max_work_per_byte)
+    }
+}
+
 #[napi(js_name = "htmlToEmbeddingText")]
-pub async fn html_to_embedding_text_napi(html: Buffer) -> Result<String> {
+pub async fn html_to_embedding_text_napi(
+    html: Buffer,
+    options: Option<HtmlParseLimitOptions>,
+) -> Result<String> {
     if html.len() > SANITIZE_MAX_INPUT_BYTES {
         return Err(Error::from_reason(format!(
             "Input too large: {} bytes (max {SANITIZE_MAX_INPUT_BYTES} bytes)",
@@ -199,8 +219,9 @@ pub async fn html_to_embedding_text_napi(html: Buffer) -> Result<String> {
     }
     let decoded = String::from_utf8(html.into())
         .map_err(|e| Error::from_reason(format!("Invalid UTF-8 in HTML: {e}")))?;
+    let limits = options.unwrap_or_default().into();
     runtime::await_blocking(runtime::spawn_blocking(move || {
-        embedding_content::html_to_embedding_text(&decoded)
+        embedding_content::html_to_embedding_text_within(&decoded, limits)
     }))
     .await
 }
@@ -213,6 +234,12 @@ pub async fn html_to_embedding_text_napi(html: Buffer) -> Result<String> {
 #[derive(Clone, Debug)]
 pub struct ExtractDomRemovalsOptions {
     pub boilerplate_patterns: Option<Vec<String>>,
+    /// The most elements that may be open at once (default 1000). A page that nests deeper counts
+    /// as an empty page.
+    pub max_depth: Option<u32>,
+    /// Parser steps allowed for each byte of HTML (default 32), on top of a fixed allowance for
+    /// small documents. A page that needs more counts as an empty page.
+    pub max_work_per_byte: Option<u32>,
 }
 
 impl From<ExtractDomRemovalsOptions> for LearnOptions {
@@ -272,10 +299,23 @@ pub async fn extract_dom_removals(
         })
         .collect::<Result<Vec<_>>>()?;
 
+    let limits = options.as_ref().map_or_default(|options| {
+        ParseLimits::from_options(options.max_depth, options.max_work_per_byte)
+    });
     let internal_options = options.map_or_default(std::convert::Into::into);
 
     runtime::await_blocking_result(runtime::spawn_blocking(move || {
-        learn(&decoded_pages, &internal_options)
+        let pages: Vec<_> = decoded_pages
+            .into_iter()
+            .map(|page| {
+                if converter_exceeds_limits(&page, &[], limits) {
+                    String::new()
+                } else {
+                    page
+                }
+            })
+            .collect();
+        learn(&pages, &internal_options)
             .map_err(|e| Error::from_reason(e.to_string()))
             .map(std::convert::Into::into)
     }))
@@ -286,6 +326,7 @@ pub async fn extract_dom_removals(
 pub async fn apply_dom_removals_to_html(
     html: Buffer,
     removals: ExtractDomRemovalsResult,
+    options: Option<HtmlParseLimitOptions>,
 ) -> Result<Buffer> {
     if html.len() > SANITIZE_MAX_INPUT_BYTES {
         return Err(Error::from_reason(format!(
@@ -296,8 +337,13 @@ pub async fn apply_dom_removals_to_html(
     let decoded_html = String::from_utf8(html.into())
         .map_err(|e| Error::from_reason(format!("Invalid UTF-8 in HTML: {e}")))?;
     let internal_removals: Removals = removals.into();
+    let limits = options.unwrap_or_default().into();
 
     runtime::await_blocking(runtime::spawn_blocking(move || {
+        let selectors = &internal_removals.css_selectors_to_remove;
+        if converter_exceeds_limits(&decoded_html, selectors, limits) {
+            return Buffer::from(Vec::new());
+        }
         let cleaned = apply_removals(&decoded_html, &internal_removals);
         Buffer::from(cleaned.into_bytes())
     }))
@@ -372,12 +418,16 @@ impl From<boilerstrip::ConvertResult> for CrawlerHtmlToMarkdownResult {
 /// `convert` removes elements from the text once and parses what is left, which can nest much
 /// deeper than the input did. This removes the same elements to check exactly what it will parse.
 /// The input is checked first, so HTML that is already over the limits costs no removal.
-fn converter_exceeds_limits(html: &str, options: &ConvertOptions, limits: ParseLimits) -> bool {
+pub(crate) fn converter_exceeds_limits(
+    html: &str,
+    css_selectors_to_remove: &[String],
+    limits: ParseLimits,
+) -> bool {
     let exceeds = |html: &str| {
         parse_limits::exceeds_parse_limits(html, parse_limits::ParseAs::Document, limits)
     };
     exceeds(html)
-        || match String::from_utf8(strip_elements(html, &options.css_selectors_to_remove)) {
+        || match String::from_utf8(strip_elements(html, css_selectors_to_remove)) {
             Ok(stripped) => exceeds(&stripped),
             Err(_) => true,
         }
@@ -401,7 +451,8 @@ pub async fn get_content_from_html(
     let internal_options: ConvertOptions = options.into();
 
     runtime::await_blocking(runtime::spawn_blocking(move || {
-        let refused = converter_exceeds_limits(&html, &internal_options, limits);
+        let refused =
+            converter_exceeds_limits(&html, &internal_options.css_selectors_to_remove, limits);
         convert(if refused { "" } else { &html }, &internal_options).into()
     }))
     .await
