@@ -34,22 +34,37 @@ test('extractDomRemovals rejects oversized input', async () => {
 })
 
 test('applyDomRemovalsToHtml returns nothing for HTML over its limits', async () => {
-  const html = Buffer.from(`${'<div>'.repeat(20)}text<aside>Drop</aside>`)
   const removals = { cssSelectorsToRemove: ['aside'], htmlToRemove: [] }
-  assert.match((await applyDomRemovalsToHtml(html, removals)).toString('utf8'), /text/)
-  assert.equal((await applyDomRemovalsToHtml(html, removals, { maxDepth: 10 })).length, 0)
+  const apply = async (html, options, learned = removals) =>
+    (await applyDomRemovalsToHtml(html, learned, options)).toString('utf8')
+
+  const deep = Buffer.from(`${'<div>'.repeat(20)}text<aside>Drop</aside>`)
+  assert.match(await apply(deep), /text/)
+  assert.equal(await apply(deep, { maxDepth: 10 }), '')
+
+  const slow = Buffer.from(`text${'<div>'.repeat(2000)}`)
+  assert.equal(await apply(slow, { maxDepth: 5000 }), '')
+  assert.match(await apply(slow, { maxDepth: 5000, maxWorkPerByte: 1000 }), /text/)
+
+  // Without selectors the page is not parsed, so no limit applies.
+  const snippets = { cssSelectorsToRemove: [], htmlToRemove: ['<aside>Drop</aside>'] }
+  assert.match(await apply(deep, { maxDepth: 10 }, snippets), /text$/)
 })
 
 test('extractDomRemovals learns nothing from pages over its limits', async () => {
-  const page = (title) =>
-    Buffer.from(
-      `<nav class="shared">Shared boilerplate text that should be removed</nav><h1>${title}</h1>${'<div>'.repeat(20)}text`,
-    )
-  const options = { boilerplatePatterns: ['boilerplate'] }
-  const learned = await extractDomRemovals([page('A'), page('B')], options)
-  assert.ok(learned.cssSelectorsToRemove.length + learned.htmlToRemove.length > 0)
-  assert.deepEqual(await extractDomRemovals([page('A'), page('B')], { ...options, maxDepth: 10 }), {
-    cssSelectorsToRemove: [],
-    htmlToRemove: [],
-  })
+  const learnsFrom = async (divs, options) => {
+    const page = (title) =>
+      Buffer.from(
+        `<nav class="shared">Shared boilerplate text that should be removed</nav><h1>${title}</h1>${'<div>'.repeat(divs)}text`,
+      )
+    const learned = await extractDomRemovals([page('A'), page('B')], {
+      boilerplatePatterns: ['boilerplate'],
+      ...options,
+    })
+    return learned.cssSelectorsToRemove.length + learned.htmlToRemove.length > 0
+  }
+  assert.equal(await learnsFrom(20), true)
+  assert.equal(await learnsFrom(20, { maxDepth: 10 }), false)
+  assert.equal(await learnsFrom(2000, { maxDepth: 5000 }), false)
+  assert.equal(await learnsFrom(2000, { maxDepth: 5000, maxWorkPerByte: 1000 }), true)
 })

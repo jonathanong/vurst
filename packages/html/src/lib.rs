@@ -308,7 +308,11 @@ pub async fn extract_dom_removals(
         let pages: Vec<_> = decoded_pages
             .into_iter()
             .map(|page| {
-                if converter_exceeds_limits(&page, &[], limits) {
+                if parse_limits::exceeds_parse_limits(
+                    &page,
+                    parse_limits::ParseAs::Document,
+                    limits,
+                ) {
                     String::new()
                 } else {
                     page
@@ -340,8 +344,14 @@ pub async fn apply_dom_removals_to_html(
     let limits = options.unwrap_or_default().into();
 
     runtime::await_blocking(runtime::spawn_blocking(move || {
-        let selectors = &internal_removals.css_selectors_to_remove;
-        if converter_exceeds_limits(&decoded_html, selectors, limits) {
+        // Only the selectors need the page parsed. The rest is a text search.
+        if !internal_removals.css_selectors_to_remove.is_empty()
+            && parse_limits::exceeds_parse_limits(
+                &decoded_html,
+                parse_limits::ParseAs::Fragment,
+                limits,
+            )
+        {
             return Buffer::from(Vec::new());
         }
         let cleaned = apply_removals(&decoded_html, &internal_removals);

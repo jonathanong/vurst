@@ -65,7 +65,7 @@ import {
 | `sanitizeRssHtmlBatch(htmls, opts?)` | Batched form. |
 | `htmlToEmbeddingText(html, opts?)` | Convert HTML to clean text suitable for embedding models. HTML over `maxDepth` or `maxWorkPerByte` comes back empty. |
 | `extractDomRemovals(htmlPages, opts?)` | Learn boilerplate CSS selectors across pages. Wraps `boilerstrip::learn`. A page over `maxDepth` or `maxWorkPerByte` counts as empty. |
-| `applyDomRemovalsToHtml(html, removals, opts?)` | Apply learned removals. Wraps `boilerstrip::apply_removals`. HTML over `maxDepth` or `maxWorkPerByte` comes back empty. |
+| `applyDomRemovalsToHtml(html, removals, opts?)` | Apply learned removals. Wraps `boilerstrip::apply_removals`. With selectors to remove, HTML over `maxDepth` or `maxWorkPerByte` comes back empty. |
 | `getContentFromHtml(html, opts)` | Extract article content from HTML. Wraps `boilerstrip::convert`. Set `escapeText` when you will render the Markdown. HTML over `maxDepth` or `maxWorkPerByte` comes back empty, as in `sanitizeRssHtml`. |
 | `sanitizePromptInjection(content, isTitle?)` | Strip prompt-injection patterns from text. |
 | `decodeHtml(html, contentType?)` | Decode raw HTML bytes using BOM, HTTP charset, early HTML meta charset, UTF-8, then Windows-1252 precedence. |
