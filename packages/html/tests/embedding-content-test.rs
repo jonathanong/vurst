@@ -324,3 +324,24 @@ fn replaces_image_tags_that_parse_as_img() {
         "See x here"
     );
 }
+
+#[test]
+fn html_that_nests_too_deeply_gives_no_text() {
+    let page = |depth: usize| html_to_embedding_text(&format!("text{}", "<div>".repeat(depth)));
+    assert_eq!(page(1_000), "text");
+    assert_eq!(page(1_001), "");
+}
+
+#[test]
+fn html_that_is_too_slow_to_parse_without_its_urls_gives_no_text() {
+    let page = |paragraphs: usize| {
+        html_to_embedding_text(&format!(
+            "<a href=\"https://example.com/{}\">text</a>{}{}",
+            "a".repeat(200_000),
+            "<div>".repeat(900),
+            "<p></p>".repeat(paragraphs)
+        ))
+    };
+    assert_eq!(page(10), "text");
+    assert_eq!(page(2_500), "");
+}
