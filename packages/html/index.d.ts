@@ -62,7 +62,11 @@ export interface ExtractDomRemovalsResult {
 
 export declare function getContentFromHtml(htmlBuffer: Buffer, options: CrawlerHtmlToMarkdownOptions): Promise<CrawlerHtmlToMarkdownResult>
 
-/** Limits on HTML from people you do not trust. HTML over a limit is refused: the result is empty. */
+/**
+ * Limits on HTML from people you do not trust. HTML over a limit is refused: the result is empty.
+ * `applyDomRemovalsToHtml` checks them only when there are selectors to remove, because it parses
+ * nothing otherwise.
+ */
 export interface HtmlParseLimitOptions {
   /** The most elements that may be open at once (default 1000). */
   maxDepth?: number

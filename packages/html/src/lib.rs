@@ -190,6 +190,8 @@ pub async fn sanitize_rss_html_batch(
 // ============================================================================
 
 /// Limits on HTML from people you do not trust. HTML over a limit is refused: the result is empty.
+/// `applyDomRemovalsToHtml` checks them only when there are selectors to remove, because it parses
+/// nothing otherwise.
 #[napi(object)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HtmlParseLimitOptions {

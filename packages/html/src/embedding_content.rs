@@ -5,7 +5,7 @@
 //! compact, semantically rich text suitable as input to vector embedding APIs.
 
 use crate::converter_exceeds_limits;
-use crate::parse_limits::ParseLimits;
+use crate::parse_limits::{exceeds_parse_limits, ParseAs, ParseLimits};
 use boilerstrip::{convert, ConvertOptions};
 use regex::Regex;
 use scraper::{node::Text, Html, Node, Selector};
@@ -79,7 +79,7 @@ pub fn html_to_embedding_text(html: &str) -> String {
 
 pub(crate) fn html_to_embedding_text_within(html: &str, limits: ParseLimits) -> String {
     let options = ConvertOptions::default();
-    if converter_exceeds_limits(html, &options.css_selectors_to_remove, limits) {
+    if exceeds_parse_limits(html, ParseAs::Document, limits) {
         return String::new();
     }
     let page = without_urls(html);
