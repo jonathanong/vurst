@@ -116,9 +116,9 @@ dependencies = [
 
 [[package]]
 name = "boilerstrip"
-version = "0.5.0"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9052af73091b0dcfd9485d9f802058801abca95d62c9eb19650ba7bb39cb6015"
+checksum = "a22e6c5b3d110b5aaf3418367a6f79181b6075cd7a9504a5627c464763d07943"
 dependencies = [
  "ego-tree",
  "lol_html",
