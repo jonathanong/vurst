@@ -353,6 +353,10 @@ jobs:
             if (result.failedRows !== 1 || result.files.length !== 1 || result.files[0].rows !== 2) {
               throw new Error('vurst-ai smoke test returned unexpected output')
             }
+            const output = fs.statSync(result.files[0].path)
+            if (!output.isFile() || output.size === 0) {
+              throw new Error('vurst-ai smoke test expected a non-empty COPY file')
+            }
           }
           smoke().catch((error) => {
             console.error(error)
