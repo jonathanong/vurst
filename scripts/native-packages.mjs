@@ -22,7 +22,6 @@ export const NATIVE_PACKAGES = [
     kind: "ai",
     platform: "darwin-arm64",
     target: "aarch64-apple-darwin",
-    extension: ".dylib",
     os: "darwin",
     cpu: "arm64",
   },
@@ -30,7 +29,6 @@ export const NATIVE_PACKAGES = [
     kind: "ai",
     platform: "darwin-x64",
     target: "x86_64-apple-darwin",
-    extension: ".dylib",
     os: "darwin",
     cpu: "x64",
   },
@@ -38,7 +36,6 @@ export const NATIVE_PACKAGES = [
     kind: "ai",
     platform: "linux-arm64-gnu",
     target: "aarch64-unknown-linux-gnu",
-    extension: ".so",
     os: "linux",
     cpu: "arm64",
     libc: "glibc",
@@ -47,7 +44,6 @@ export const NATIVE_PACKAGES = [
     kind: "ai",
     platform: "linux-x64-gnu",
     target: "x86_64-unknown-linux-gnu",
-    extension: ".so",
     os: "linux",
     cpu: "x64",
     libc: "glibc",
@@ -196,10 +192,6 @@ function artifactName(entry, version) {
   return `vurst-${entry.kind}-v${version}-${entry.target}.node`;
 }
 
-function onnxArtifactName(entry, version) {
-  return `vurst-ai-onnxruntime-v${version}-${entry.target}${entry.extension}`;
-}
-
 export async function stageNativePackages({
   root = repositoryRoot,
   artifacts,
@@ -212,12 +204,9 @@ export async function stageNativePackages({
   assertPackageVersion(version);
 
   const artifactDirectory = resolve(root, artifacts);
-  const requiredArtifacts = NATIVE_PACKAGES.flatMap((entry) => [
+  const requiredArtifacts = NATIVE_PACKAGES.map((entry) =>
     join(artifactDirectory, artifactName(entry, version)),
-    ...(entry.kind === "ai"
-      ? [join(artifactDirectory, onnxArtifactName(entry, version))]
-      : []),
-  ]);
+  );
   await Promise.all(requiredArtifacts.map(requireRegularFile));
 
   const staged = [];
@@ -227,19 +216,6 @@ export async function stageNativePackages({
     await mkdir(join(root, entry.directory), { recursive: true });
     await cp(source, destination);
     staged.push(destination);
-
-    if (entry.kind === "ai") {
-      const onnxSource = join(artifactDirectory, onnxArtifactName(entry, version));
-      const onnxDestination = join(
-        root,
-        entry.directory,
-        "onnxruntime",
-        `libonnxruntime${entry.extension}`,
-      );
-      await mkdir(join(onnxDestination, ".."), { recursive: true });
-      await cp(onnxSource, onnxDestination);
-      staged.push(onnxDestination);
-    }
   }
   return staged;
 }
@@ -279,4 +255,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   });
 }
 
-export { artifactName, main, onnxArtifactName };
+export { artifactName, main };

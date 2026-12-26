@@ -15,7 +15,6 @@
   "files": [
     "index.js",
     "*.node",
-    "onnxruntime/",
     "README.md",
     "LICENSE"
   ],
