@@ -92,9 +92,6 @@ try {
       if (/(^|\/)[^/]+\.node$/m.test(packedEntries)) {
         throw new Error(`${packedManifest.name} packs a native .node binary`);
       }
-      if (/(^|\/)onnxruntime\//m.test(packedEntries)) {
-        throw new Error(`${packedManifest.name} packs ONNX Runtime assets`);
-      }
 
       const expectedOptionalDependencies = Object.fromEntries(
         NATIVE_PACKAGES.filter(({ kind }) => packedManifest.name.endsWith(`vurst-${kind}`)).map(

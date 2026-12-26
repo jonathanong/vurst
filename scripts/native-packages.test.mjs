@@ -7,7 +7,6 @@ import { test } from "node:test";
 import {
   NATIVE_PACKAGES,
   artifactName,
-  onnxArtifactName,
   stageNativePackages,
   syncNativePackages,
 } from "./native-packages.mjs";
@@ -97,36 +96,21 @@ test("sync rejects versions that cannot safely be written into a loader", async 
   );
 });
 
-test("stage copies every target artifact and each AI runtime library", async () => {
+test("stage copies every target artifact", async () => {
   const root = await fixtureRoot();
   const artifacts = join(root, "artifacts");
   try {
     await mkdir(artifacts);
     for (const entry of NATIVE_PACKAGES) {
       await writeFile(join(artifacts, artifactName(entry, VERSION)), entry.name);
-      if (entry.kind === "ai") {
-        await writeFile(
-          join(artifacts, onnxArtifactName(entry, VERSION)),
-          `onnx ${entry.platform}`,
-        );
-      }
     }
     const staged = await stageNativePackages({ root, artifacts, version: VERSION });
-    assert.equal(staged.length, 16);
+    assert.equal(staged.length, NATIVE_PACKAGES.length);
     for (const entry of NATIVE_PACKAGES) {
       assert.equal(
         await readFile(join(root, entry.directory, entry.binary), "utf8"),
         entry.name,
       );
-      if (entry.kind === "ai") {
-        assert.equal(
-          await readFile(
-            join(root, entry.directory, "onnxruntime", `libonnxruntime${entry.extension}`),
-            "utf8",
-          ),
-          `onnx ${entry.platform}`,
-        );
-      }
     }
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -140,12 +124,6 @@ test("stage validates every artifact before copying any package payload", async 
     await mkdir(artifacts);
     for (const entry of NATIVE_PACKAGES.slice(0, -1)) {
       await writeFile(join(artifacts, artifactName(entry, VERSION)), entry.name);
-      if (entry.kind === "ai") {
-        await writeFile(
-          join(artifacts, onnxArtifactName(entry, VERSION)),
-          `onnx ${entry.platform}`,
-        );
-      }
     }
 
     await assert.rejects(
@@ -182,14 +160,11 @@ test("the checked-in package metadata and AI wrappers follow the matrix", async 
       assert.deepEqual(manifest.files, [
         "index.js",
         "*.node",
-        "onnxruntime/",
         "README.md",
         "LICENSE",
       ]);
       const wrapper = await readFile(join(entry.directory, "index.js"), "utf8");
       assert.match(wrapper, new RegExp(`require\\(\"\\./${entry.binary.replaceAll(".", "\\.")}\"\\)`));
-      assert.match(wrapper, new RegExp(`libonnxruntime\\${entry.extension}`));
-      assert.match(wrapper, /if \(!process\.env\.ORT_DYLIB_PATH\)/);
     } else {
       assert.equal(manifest.main, entry.binary);
       assert.deepEqual(manifest.files, ["*.node", "README.md", "LICENSE"]);

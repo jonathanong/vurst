@@ -1,7 +1,7 @@
 {
   "name": "@jongleberry/vurst-ai",
   "version": "0.8.0",
-  "description": "Rust + N-API: AI-generated text detection.",
+  "description": "Rust + N-API: Vertex embedding batch conversion.",
   "main": "index.js",
   "types": "index.d.ts",
   "license": "MIT",
@@ -15,9 +15,7 @@
   "keywords": [
     "rust",
     "napi",
-    "ai-detection",
-    "onnx",
-    "llm-detection"
+    "embeddings"
   ],
   "files": [
     "index.js",

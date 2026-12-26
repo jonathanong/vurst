@@ -9,7 +9,7 @@ publishable packages.
 | --- | --- |
 | [`@jongleberry/vurst-html`](packages/html) | HTML sanitization, extraction, embedding prep, and boilerstrip |
 | [`@jongleberry/vurst-markdown`](packages/markdown) | Markdown chunking and rendering |
-| [`@jongleberry/vurst-ai`](packages/ai) | ONNX-based text detection and Vertex embedding batch conversion |
+| [`@jongleberry/vurst-ai`](packages/ai) | Vertex embedding batch conversion |
 | [`@jongleberry/vurst-prompt`](packages/prompt) | Prompt-injection helpers for strings, RSS content, and external prompt boundaries |
 | [`@jongleberry/vurst-runtime`](packages/runtime) | Pure-TS shutdown drain wrapper for vurst N-API packages |
 
@@ -38,8 +38,6 @@ optional npm packages. These packages do not use lifecycle scripts to download
 native addons or files from GitHub Releases. Optional dependencies must remain enabled
 so the package manager can select the package matching the current platform.
 
-The matching ONNX Runtime shared library ships inside the selected
-`@jongleberry/vurst-ai-*` platform package, so no system install is required.
 Linux packages require glibc 2.17+ (manylinux2014). Source builds can load a
 locally built addon beside the JavaScript entrypoint or set
 `NAPI_RS_NATIVE_LIBRARY_PATH`.
@@ -116,12 +114,11 @@ lifecycle. It returns a buffer with `push(text): string[]` and `flush(): string`
 ## `@jongleberry/vurst-ai`
 
 ```js
-import { detectAiGeneratedText, processEmbeddingBatch } from '@jongleberry/vurst-ai'
+import { processEmbeddingBatch } from '@jongleberry/vurst-ai'
 ```
 
 | Function | Description |
 | --- | --- |
-| `detectAiGeneratedText(text, threshold?)` | ONNX-based AI/slop detection. |
 | `processEmbeddingBatch(options)` | Validate local Vertex JSONL shards against a CSV manifest and stage PostgreSQL binary COPY files. |
 
 Pass `{ inputPaths, manifestPath, outputDirectory, jobType, records, chunkSize }`.
